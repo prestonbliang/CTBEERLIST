@@ -1,0 +1,230 @@
+/* The phone page: beers, look and setup. */
+(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null&&text!=='')n.textContent=text;return n};
+const btn=(text,cls,fn)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b};
+const FILL={straw:'#f3dd7c',gold:'#eebb3c',hazy:'#f2a93b',amber:'#d9822b',copper:'#b9562a',red:'#c23a4b',brown:'#7a4526',black:'#1d1210'};
+const CUPS={taster:'M12 40 L10.5 26 L21.5 26 L20 40 Z',tulip:'M11 40 L21 40 M16 40 L16 34 M10 20 C8 34 24 34 22 20 Z',
+ pint:'M10 40 L7 10 L25 10 L22 40 Z',stein:'M5 40 L5 5 L21 5 L21 40 Z M21 13 L27 13 L27 31 L21 31 M10 12 L10 33 M16 12 L16 33'};
+let pin='',S=null,aim=null,look=null,searchNo=0,searchTimer=0,toastTimer=0;
+const memory={get(){try{return localStorage.getItem('tap-pin')||''}catch(e){return''}},set(v){try{v?localStorage.setItem('tap-pin',v):localStorage.removeItem('tap-pin')}catch(e){}}};
+
+/* ---------- talking to the server ---------- */
+async function api(name,body,raw){
+ let r,j;
+ try{r=await fetch('/api/'+name,{method:'POST',cache:'no-store',headers:{'X-Pin':pin},body:raw||JSON.stringify(body||{})});j=await r.json()}
+ catch(e){throw new Error("Can't reach the beer list. Check this phone's Wi-Fi or internet.")}
+ if(r.status===403){signOut(j.error);throw new Error(j.error)}
+ if(!r.ok)throw new Error(j.error);
+ return j}
+function toast(text,wrong,undo){
+ const t=$('toast');clearTimeout(toastTimer);t.textContent='';t.append(el('span','',text));
+ if(undo)t.append(btn('Undo','',async()=>{t.className='';try{take(await api('undo',{undo}));toast('Put back')}catch(e){toast(e.message,true)}}));
+ t.className='on'+(wrong?' wrong':'');toastTimer=setTimeout(()=>t.className='',undo?9000:5000)}
+async function busy(button,work){button.disabled=true;try{await work()}catch(e){toast(e.message,true)}finally{button.disabled=false}}
+function signOut(why){memory.set('');pin='';if($('sheet').open)$('sheet').close();$('app').hidden=true;$('gate').hidden=false;$('pinnote').textContent=why||''}
+async function signIn(value){pin=value;take(await api('login'));memory.set(pin);$('gate').hidden=true;$('app').hidden=false;$('pinnote').textContent='';go('beers')}
+function take(state){S=state;drawTaps()}
+
+/* ---------- small pieces ---------- */
+function suit(img){try{
+ const c=document.createElement('canvas'),g=c.getContext('2d',{willReadFrequently:true});c.width=c.height=32;g.drawImage(img,0,0,32,32);
+ const d=g.getImageData(0,0,32,32).data;let clear=0,seen=0,light=0;
+ for(let i=0;i<d.length;i+=4){if(d[i+3]<128)clear++;else{seen++;light+=d[i]*.3+d[i+1]*.59+d[i+2]*.11}}
+ if(clear>=20&&seen&&light/seen>200)img.classList.add('dark')}catch(e){}}
+function pic(b){
+ const blank=()=>{const p=el('span','pic blank'),i=el('i');i.style.background=FILL[b.color]||FILL.gold;p.append(i);return p};
+ if(!b.logo||b.logo==='none')return blank();
+ const img=el('img','pic');img.alt='';img.onload=()=>suit(img);img.onerror=()=>img.replaceWith(blank());img.src='/img/'+b.logo;return img}
+function cup(shape){const NS='http://www.w3.org/2000/svg',s=document.createElementNS(NS,'svg'),p=document.createElementNS(NS,'path');
+ s.setAttribute('viewBox','0 0 32 42');s.setAttribute('class','cup');s.setAttribute('aria-hidden','true');p.setAttribute('d',CUPS[shape]);s.append(p);return s}
+const stats=b=>[b.style,b.abv&&b.abv+'% ABV'].filter(Boolean).join(', ');
+const priced=b=>S.pours.filter(p=>b.prices&&b.prices[p.id]).map(p=>b.prices[p.id]).join('  ');
+const freeTaps=()=>S.taps.filter(t=>!S.beers.some(b=>b.tap===t));
+
+/* ---------- the tap list ---------- */
+function drawTaps(){
+ const box=$('taps');box.textContent='';
+ if(!S.beers.length)box.append(el('p','tell','Touch a tap to put a beer on it.'));
+ for(const t of S.taps){
+  const b=S.beers.find(x=>x.tap===t);
+  const line=btn('','tapline'+(b?'':' empty'),()=>b?openSheet(b):takeAim({tap:t}));
+  line.append(el('span','badge',t));
+  if(b){const x=el('span','txt'),has=priced(b);line.append(pic(b));x.append(el('b','',b.name),el('span','',b.maker));x.append(el('span',has?'':'missing',has||'No prices yet'));line.append(x)}
+  else line.append(el('span','txt','Empty. Add a beer'));
+  box.append(line)}}
+function takeAim(next){
+ aim=next;$('aim').hidden=!aim;$('results').textContent='';$('q').value='';
+ if(aim)$('aimtext').textContent=aim.old?'Tap '+aim.tap+': swapping out '+aim.old.name:'Adding to tap '+aim.tap;
+ $('qlabel').textContent=aim?"What's the new beer?":'Type a beer name';
+ $('taps').hidden=!!aim;$('results').hidden=!aim;
+ if(aim){window.scrollTo(0,0);$('q').focus();search(true)}}
+
+/* ---------- search ---------- */
+function hit(b,known){
+ const h=btn('','hit',()=>b.on&&!aim?openSheet(S.beers.find(x=>x.id===b.id)||b):openSheet(b,true)),x=el('span','txt');
+ if(known)h.append(pic(b));
+ x.append(el('b','',b.name),el('span','',b.maker));if(stats(b))x.append(el('span','',stats(b)));
+ if(b.on)x.append(el('span','','On tap '+b.tap+' now'));
+ h.append(x);return h}
+function search(online){
+ clearTimeout(searchTimer);
+ const q=$('q').value.trim(),mine=++searchNo,box=$('results');
+ if(!q){box.textContent='';box.hidden=!aim;$('taps').hidden=!!aim;if(aim)box.append(el('p','tell','Start typing and pick the beer from the list.'));return}
+ $('taps').hidden=true;box.hidden=false;
+ const run=async on=>{
+  if(on&&q.length>2&&S.lookup&&!box.querySelector('.looking'))box.append(el('p','tell looking','Looking it up'));
+  let r;try{r=await api('search',{q,online:on})}catch(e){if(mine===searchNo){box.textContent='';box.append(el('p','bad',e.message))}return}
+  if(mine!==searchNo)return;
+  box.textContent='';
+  if(r.past.length){box.append(el('p','group',"Beers you've had"));r.past.forEach(b=>box.append(hit(b,true)))}
+  if(r.found.length){if(r.past.length)box.append(el('p','group','More beers'));r.found.forEach(b=>box.append(hit(b)))}
+  const waiting=!on&&S.lookup&&q.length>2;
+  if(waiting)box.append(el('p','tell looking','Looking it up'));
+  else{
+   if(r.note==='nokey')box.append(el('p','tell','Automatic lookup is off until a key is added on the Setup page.'));
+   else if(r.note)box.append(el('p','bad',r.note));
+   else if(on&&!r.past.length&&!r.found.length)box.append(el('p','tell','No match for "'+q+'". Check the spelling, or add the brewery name.'))}
+  box.append(btn("Can't find it? Type it in",'',()=>openSheet({name:q},true,true)))};
+ /* Your own beers show at once. The online lookup waits for a pause in typing. */
+ if(online)run(true);else{run(false);searchTimer=setTimeout(()=>run(true),700)}}
+
+/* ---------- one beer ---------- */
+function openSheet(source,isNew,manual){
+ const old=aim&&aim.old,b=Object.assign({name:'',maker:'',style:'',abv:'',ibu:'',rating:'',color:'',logo:'',site:''},source,{prices:Object.assign({},source.prices)});
+ const free=freeTaps();let picked=false,pics=null;
+ if(isNew){delete b.id;
+  b.tap=aim?aim.tap:free[0]||'';
+  if(!S.pours.some(p=>b.prices[p.id])&&old)b.prices=Object.assign({},old.prices)}
+ const d=$('sheet');d.textContent='';const f=el('form','sheet');d.append(f);
+ const top=el('div','top'),title=el('span','',isNew?'New beer':'Tap '+b.tap);top.append(title,btn('Close','link',()=>d.close()));f.append(top);
+ const hero=el('div','hero'),words=el('div'),h=el('h2');h.id='sheetname';let face=pic(b);const maker=el('p'),line=el('p');words.append(h,maker,line);hero.append(face,words);f.append(hero);
+ const show=()=>{h.textContent=b.name||'New beer';maker.textContent=b.maker;line.textContent=stats(b);const n=pic(b);face.replaceWith(n);face=n};show();
+
+ if(!isNew){const s=el('div','stack');
+  s.append(btn('Swap for a new beer','go',()=>{d.close();go('beers');takeAim({tap:source.tap,old:source})}),
+   btn('Keg is empty, take it off','danger',e=>busy(e.target,async()=>{take(await api('remove',{id:b.id}));d.close();toast(b.name+' is off the TV',false,S.undo)})));f.append(s)}
+
+ const money=el('fieldset');money.append(el('legend','','Prices'));const grid=el('div','prices'),boxes={};
+ S.pours.forEach(p=>{const l=el('label'),i=el('input');l.append(cup(p.shape),el('span','',p.label));i.inputMode='decimal';i.autocomplete='off';i.maxLength=10;i.value=b.prices[p.id]||'';i.oninput=()=>b.prices[p.id]=i.value;i.onfocus=()=>i.select();l.append(i);boxes[p.id]=i;grid.append(l)});
+ money.append(grid);
+ const sets=new Map();S.beers.forEach(x=>{const k=JSON.stringify(x.prices);if(priced(x)&&x.id!==b.id)sets.set(k,(sets.get(k)||0)+1)});
+ if(sets.size){const c=el('div','chips');[...sets].sort((a,z)=>z[1]-a[1]).slice(0,4).forEach(([k])=>{const set=JSON.parse(k);c.append(btn(priced({prices:set}),'',()=>S.pours.forEach(p=>{b.prices[p.id]=boxes[p.id].value=set[p.id]||''})))});money.append(el('p','group','Or use the same prices as another beer'),c)}
+
+ const more=el('details');more.append(el('summary','',manual?'Beer details':'Change details, rating or logo'));more.open=!!manual;
+ const field=(key,label,opts)=>{const l=el('label','field',label),i=el('input');Object.assign(i,{autocomplete:'off',value:b[key]||''},opts);i.oninput=()=>{b[key]=i.value;if(key==='style'||key==='name')b.color='';show()};l.append(i);return l};
+ more.append(field('name','Beer',{maxLength:80}));
+ const mk=field('maker','Brewery',{maxLength:80}),mi=mk.querySelector('input'),sug=el('div','suggest');let mt=0;
+ mi.addEventListener('input',()=>{b.site='';clearTimeout(mt);mt=setTimeout(async()=>{
+  let r;try{r=await api('breweries',{q:mi.value})}catch(e){return}sug.textContent='';
+  r.breweries.slice(0,4).forEach(x=>sug.append(btn(x.name+(x.where?' ('+x.where+')':''),'',()=>{b.maker=mi.value=x.name;b.site=x.site;sug.textContent='';show();if(!b.logo)loadLogos()})))},250)});
+ more.append(mk,sug,field('style','Type of beer',{maxLength:60,placeholder:'Example: Hazy IPA'}));
+ const three=el('div','pair');three.append(field('abv','ABV %',{inputMode:'decimal'}),field('rating','Rating out of 5',{inputMode:'decimal',placeholder:'Optional'}));more.append(three,field('ibu','IBU (bitterness)',{inputMode:'numeric',placeholder:'Optional'}));
+
+ more.append(el('p','group','Logo'));const row=el('div','logos'),said=el('p','tell');more.append(row,said);
+ const drawLogos=()=>{row.textContent='';const ids=[...new Set([...(b.logo&&b.logo!=='none'?[b.logo]:[]),...(pics||[])])];
+  ids.forEach((id,n)=>{const c=btn('','',()=>{b.logo=id;picked=true;show();drawLogos()});c.setAttribute('aria-label','Logo choice '+(n+1));c.setAttribute('aria-pressed',b.logo===id);c.append(pic({logo:id}));row.append(c)});
+  const none=btn('','',()=>{b.logo='none';picked=true;show();drawLogos()});none.setAttribute('aria-label','No logo, show a glass');none.setAttribute('aria-pressed',b.logo==='none');none.append(pic({color:b.color}));row.append(none)};
+ async function loadLogos(){said.textContent='Looking for logos on the brewery website';
+  try{const r=await api('logos',{maker:b.maker,site:b.site});pics=r.logos;if(!b.logo&&!picked&&r.best)b.logo=r.best;said.textContent=r.logos.length?'':'No logo found. You can add a photo.'}catch(e){said.textContent=''}
+  show();drawLogos()}
+ more.append(uploader('Use a photo',600,true,id=>{b.logo=id;picked=true;pics=[id,...(pics||[])];show();drawLogos()}));drawLogos();
+ more.addEventListener('toggle',()=>{if(more.open&&!pics&&b.maker)loadLogos()});
+
+ const where=el('fieldset');where.append(el('legend','','Which tap?'));const keys=el('div','keys');
+ S.taps.forEach(t=>{const own=t===b.tap||(aim&&t===aim.tap),k=btn(t,'',()=>{b.tap=t;keys.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.textContent===t))});k.setAttribute('aria-pressed',t===b.tap);k.disabled=!own&&!free.includes(t);keys.append(k)});where.append(keys);
+ if(manual)f.append(more,money);else f.append(money,more);
+ if(isNew&&aim){/* the tap was already chosen */}else if(isNew)f.insertBefore(where,f.children[2]);else more.append(where);
+
+ const base=el('div','base'),save=el('button','go',isNew?'Put it on the TV':'Save changes');base.append(save);f.append(base);
+ f.onsubmit=e=>{e.preventDefault();busy(save,async()=>{
+  if(!b.name.trim()){more.open=true;more.querySelector('input').focus();throw new Error('Give the beer a name.')}
+  if(!b.tap)throw new Error('Every tap has a beer. Touch a tap in the list to swap one.');
+  const swapped=aim&&aim.old&&isNew&&b.tap===aim.tap;
+  take(await api('beer',Object.assign({},b,{logo_picked:picked,replace:swapped?aim.old.id:undefined})));
+  d.close();takeAim(null);search();toast(isNew?b.name+' is on tap '+b.tap:'Saved',false,S.undo)})};
+ if(!d.open){d.showModal();history.pushState({sheet:1},'')}
+ d.scrollTop=0;document.activeElement&&document.activeElement.blur();
+ if(isNew&&!manual&&!b.logo&&b.maker)loadLogos();
+ if(manual)more.querySelectorAll('input')[b.name?1:0].focus({preventScroll:true})}
+/* The phone's back button closes the sheet instead of leaving the page. */
+$('sheet').addEventListener('close',()=>{if(history.state&&history.state.sheet)history.back()});
+window.addEventListener('popstate',()=>{if($('sheet').open)$('sheet').close()});
+
+/* ---------- pictures ---------- */
+function uploader(label,most,clear,done){
+ const l=el('label','upload',label),i=el('input');i.type='file';i.accept='image/*';l.append(i);
+ i.onchange=async()=>{const file=i.files[0];i.value='';if(!file)return;l.classList.add('wait');
+  try{const r=await api('image',null,await shrink(file,most,clear));done(r.id)}catch(e){toast(e.message,true)}};return l}
+async function shrink(file,most,clear){
+ const url=URL.createObjectURL(file),img=new Image();
+ try{img.src=url;await img.decode()}catch(e){throw new Error("That picture couldn't be opened. Try a JPG or PNG.")}finally{URL.revokeObjectURL(url)}
+ const w=img.naturalWidth||most,h=img.naturalHeight||most,s=Math.min(1,most/Math.max(w,h)),c=document.createElement('canvas');
+ c.width=Math.max(1,Math.round(w*s));c.height=Math.max(1,Math.round(h*s));c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+ return new Promise((ok,no)=>c.toBlob(x=>x?ok(x):no(new Error("That picture couldn't be opened. Try a JPG or PNG.")),clear?'image/png':'image/jpeg',.85))}
+
+/* ---------- look ---------- */
+const SAMPLE=[['Example Pilsner','Sample Brewing','Pilsner','4.8','4.1','straw'],['Example Hazy','Sample Brewing','Hazy IPA','6.7','4.3','hazy'],['Example Amber','Sample Ales','Amber Ale','5.5','3.9','copper'],['Example Stout','Sample Ales','Oatmeal Stout','6.2','4.2','black'],['Example Sour','Placeholder Beer','Raspberry Sour','4.5','4.0','red'],['Example Cider','Placeholder Cider','Dry Cider','6.0','3.8','gold']];
+let ready=false,previewNo=0,previewTimer=0;
+function preview(){clearTimeout(previewTimer);previewTimer=setTimeout(async()=>{
+ const mine=++previewNo;let b;try{b=await api('preview',{look})}catch(e){return}
+ if(mine!==previewNo||!ready)return;
+ if(!b.beers.length)b.beers=SAMPLE.map((x,i)=>({id:'s'+i,tap:S.taps[i]||'',name:x[0],maker:x[1],style:x[2],abv:x[3],ibu:'',rating:x[4],color:x[5],logo:'',prices:{p5:'$3',p8:'$5',p16:'$8',p32:'$15'}}));
+ $('tv').contentWindow.postMessage(b,location.origin)},120)}
+window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===$('tv').contentWindow&&e.data==='ready'){ready=true;preview()}});
+const fitScreen=()=>{$('tv').style.transform='scale('+$('screen').clientWidth/1280+')'};window.addEventListener('resize',fitScreen);
+function changed(){$('uselook').disabled=JSON.stringify(look)===JSON.stringify(S.look);preview()}
+function choices(id,key,list,style){const box=$(id);box.textContent='';list.forEach(([v,label,face])=>{const c=btn(label,'',()=>{look[key]=v;openLook(true)});c.setAttribute('aria-pressed',look[key]===v);if(face)c.style.cssText='font-family:'+face+';font-size:24px';box.append(c)})}
+function openLook(keep){
+ if(!keep||!look)look=JSON.parse(JSON.stringify(S.look));
+ const box=$('themes');box.textContent='';
+ Object.entries(S.themes).concat([['own',{name:'My own',ground:look.ground,ink:'#fff',accent:look.accent}]]).forEach(([k,t])=>{const c=btn(t.name,'',()=>{look.theme=k;openLook(true)});
+  if(k!=='own')c.style.cssText='background:'+t.ground+';color:'+t.ink+';border-color:'+t.accent;c.setAttribute('aria-pressed',look.theme===k);box.append(c)});
+ $('own').hidden=look.theme!=='own';
+ ['ground','accent'].forEach(k=>{$(k).value=look[k];$(k).oninput=e=>{look[k]=e.target.value;changed()}});
+ choices('fonts','font',[['clean','Clean','Barlow'],['slab','Classic','Zilla'],['chalk','Handwritten','Kalam'],['poster','Poster','Anton']]);
+ choices('layouts','layout',[['list','List'],['cards','Big logos']]);
+ choices('fits','fit',[['pages','Bigger, turns pages'],['all','All on one screen']]);
+ ['title','message'].forEach(k=>{$(k).value=look[k];$(k).oninput=e=>{look[k]=e.target.value;changed()}});
+ const pics=$('pics');pics.textContent='';
+ [['logo','Restaurant logo',600,true],['photo','Background photo',1920,false]].forEach(([k,label,most,clear])=>{const r=el('div','picrow');
+  if(look[k]){const i=el('img');i.alt=label;i.src='/img/'+look[k];r.append(i)}
+  r.append(uploader(look[k]?'Change '+label.toLowerCase():'Add '+label.toLowerCase(),most,clear,id=>{look[k]=id;openLook(true)}));
+  if(look[k])r.append(btn('Remove','link',()=>{look[k]='';openLook(true)}));pics.append(r)});
+ const shows=$('shows');shows.textContent='';
+ [['logos','Brewery logos'],['makers','Brewery names'],['styles','Type of beer'],['abv','ABV'],['ratings','Ratings'],['prices','Prices and containers'],['taps','Tap letters and numbers'],['ibu','IBU (bitterness)']].forEach(([k,label])=>{const l=el('label','check'),i=el('input');i.type='checkbox';i.checked=look.show[k];i.onchange=()=>{look.show[k]=i.checked;changed()};l.append(i,label);shows.append(l)});
+ if(!$('tv').getAttribute('src'))$('tv').src='/?preview';fitScreen();changed()}
+$('uselook').onclick=e=>busy(e.target,async()=>{take(await api('look',{look}));look=null;openLook();toast('The TV has the new look')}).then(()=>{$('uselook').disabled=true});
+
+/* ---------- setup ---------- */
+const tapText=()=>{const out=[];let i=0;const kind=t=>/^\d+$/.test(t)?'n':/^[A-Z]$/.test(t)?'a':'x',val=t=>kind(t)==='n'?+t:t.charCodeAt(0);
+ while(i<S.taps.length){let j=i;while(j+1<S.taps.length&&kind(S.taps[i])!=='x'&&kind(S.taps[j+1])===kind(S.taps[i])&&val(S.taps[j+1])===val(S.taps[j])+1)j++;out.push(j>i?S.taps[i]+'-'+S.taps[j]:S.taps[i]);i=j+1}return out.join(', ')};
+function openSetup(){
+ const base=/^(localhost|127\.|\[)/.test(location.hostname)?S.address:location.origin;
+ $('tvaddress').textContent=base+'/';
+ const q=qrcode(0,'M');q.addData(base+'/staff#'+pin);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:4,margin:8,scalable:true});
+ $('keystate').textContent=S.lookup?'Lookup is on. Paste a new key only if you need to change it.':'Lookup is off. Make a free account at catalog.beer, then paste your key here.';
+ $('signhow').textContent=S.hosted?'Scan with your phone camera.':'Join the restaurant Wi-Fi, then scan with your phone camera.';
+ $('pinbox').hidden=S.hosted;$('savepin').textContent=S.hosted?'Make a new code':'Change the PIN';$('pinhead').textContent=S.hosted?'Staff code':'PIN';
+ $('taplist').value=tapText()}
+$('print').onclick=()=>window.print();
+$('savekey').onclick=e=>busy(e.target,async()=>{const key=$('key').value.trim();if(!key)throw new Error('Paste the key first.');take(await api('setup',{key}));$('key').value='';openSetup();toast('Beer lookup is on')});
+$('savetaps').onclick=e=>busy(e.target,async()=>{take(await api('setup',{taps:$('taplist').value}));openSetup();toast('Taps saved')});
+$('savepin').onclick=e=>busy(e.target,async()=>{const r=await api('setup',{pin:$('newpin').value.trim()});pin=r.pin;memory.set(pin);$('newpin').value='';openSetup();toast('Changed. Print a new sign.')});
+
+/* ---------- getting around ---------- */
+function go(page){['beers','look','setup'].forEach(p=>$(p).hidden=p!==page);
+ document.querySelectorAll('nav button').forEach(b=>b.dataset.page===page?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+ window.scrollTo(0,0);if(page==='look')openLook();if(page==='setup')openSetup()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.page));
+$('aimstop').onclick=()=>takeAim(null);
+$('q').oninput=()=>search();$('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search(true);$('q').blur()}};
+$('pinform').onsubmit=async e=>{e.preventDefault();try{await signIn($('pin').value.replace(/\D/g,''))}catch(err){$('pinnote').textContent=err.message}};
+setInterval(async()=>{if(!pin||!S||document.hidden||$('sheet').open||$('beers').hidden)return;
+ try{const s=await api('state');if($('sheet').open)return;if(s.page!==S.page)return location.reload();const moved=s.rev!==S.rev;S=s;if(moved)drawTaps()}catch(e){}},6000);
+(async()=>{
+ const scanned=location.hash.slice(1);if(scanned)history.replaceState(null,'',location.pathname);
+ for(const p of [scanned,memory.get()])if(p){try{return await signIn(p)}catch(e){$('pinnote').textContent=e.message}}
+ $('gate').hidden=false})();
+})();

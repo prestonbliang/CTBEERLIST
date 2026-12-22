@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>On draft</title>
+<link rel="stylesheet" href="/fonts.css">
+<style>
+:root{--ground:#10302b;--line:#2c5149;--ink:#f6f1e4;--soft:#a9c2b6;--accent:#f0c75e;--u:100px;--head:Barlow;--body:Barlow}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--ground);color:var(--ink);font-family:var(--body),"Arial Narrow",Arial,sans-serif;font-weight:500;font-variant-numeric:lining-nums;cursor:none}
+#photo,#shade{position:absolute;top:0;right:0;bottom:0;left:0}
+#photo{background-size:cover;background-position:center}
+#shade{background:var(--ground);opacity:.8}
+#wrap{position:absolute;top:0;right:0;bottom:0;left:0;padding:4vh 3.4vw 4vh;transition:transform 2s}
+header{height:13vh;display:flex;align-items:center;padding-bottom:3vh}
+#mark{height:10vh;max-width:26vw;margin-right:2vw;display:none}
+h1{font-family:var(--head),"Arial Narrow",sans-serif;font-size:8vh;line-height:1;font-weight:700;white-space:nowrap}
+#msg{flex:1;font-size:3.2vh;line-height:1.15;color:var(--soft);text-align:right;margin-left:4vw}
+#main{height:79vh}
+.list{display:flex;height:100%}
+.col{flex:none}
+.sizes{display:flex;justify-content:flex-end;height:var(--hh);margin-top:-1vh;padding-bottom:1vh}
+.sizes .cost{display:flex;flex-direction:column;align-items:center;color:var(--soft);height:100%}
+.sizes .cost span{font-size:calc(var(--u)*.2);line-height:1.1;text-align:center;white-space:normal}
+.sizes .cup{flex:none;height:56%}
+.cup path{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
+.row{display:flex;align-items:center;border-top:2px solid var(--line)}
+.tap{flex:none;color:var(--soft)}
+.row .tap{width:calc(var(--u)*.44);font-size:calc(var(--u)*.34)}
+.mat{flex:none;position:relative;overflow:hidden;background:#fff;width:calc(var(--u)*.78);height:calc(var(--u)*.78);border-radius:calc(var(--u)*.11)}
+.mat.dark{background:#15191a}
+.mat img{position:absolute;top:10%;left:10%;width:80%;height:80%;object-fit:contain}
+.mat.full img{top:0;left:0;width:100%;height:100%;object-fit:cover}
+.mat.beer{background:none}
+.mat svg{position:absolute;top:4%;left:4%;width:92%;height:92%}
+.row .mat{margin-right:calc(var(--u)*.22)}
+.what{flex:1 1 0;min-width:0}
+.name{font-family:var(--head),"Arial Narrow",sans-serif;font-weight:700;line-height:1.08;overflow:hidden;padding-bottom:.14em;margin-bottom:-.14em}
+.row .name{font-size:calc(var(--u)*.35);white-space:nowrap;text-overflow:ellipsis}
+.row .name.two,.card .name{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.sub{color:var(--soft);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .sub{font-size:calc(var(--u)*.215)}
+.sub b{color:var(--ink);font-weight:500}
+.star{color:var(--accent)}
+.star b{margin-left:.15em}
+.cost{flex:none;width:calc(var(--u)*.8);padding:0 calc(var(--u)*.05);text-align:center;white-space:nowrap;color:var(--accent);font-size:calc(var(--u)*.32);font-weight:700}
+.cards{display:flex;flex-wrap:wrap;align-content:flex-start;justify-content:center;height:100%}
+.card{display:flex;flex-direction:column;justify-content:center;padding:0 1vw}
+.head{display:flex;align-items:center}
+.card .mat{width:calc(var(--u)*1.55);height:calc(var(--u)*1.55);border-radius:calc(var(--u)*.18);margin-right:calc(var(--u)*.2)}
+.card .name{font-size:calc(var(--u)*.34)}
+.card .tap{font-size:.8em}
+.card .sub{font-size:calc(var(--u)*.23);white-space:normal}
+.sub span,.sub b{white-space:nowrap}
+.set{display:flex;margin-top:calc(var(--u)*.14)}
+.one{display:flex;flex-direction:column;align-items:center;min-width:calc(var(--u)*.72);margin-right:calc(var(--u)*.12);line-height:1.1}
+.one .cup{height:calc(var(--u)*.4)}
+.one b{color:var(--accent);font-size:calc(var(--u)*.32)}
+.one span{color:var(--soft);font-size:calc(var(--u)*.19)}
+#none{padding-top:22vh;text-align:center;font-size:5vh;line-height:1.4;color:var(--soft)}
+#none b{color:var(--ink);font-weight:700}
+#credit{position:absolute;left:3.4vw;bottom:1.1vh;font-size:1.5vh;color:var(--soft)}
+</style></head><body>
+<div id="photo"></div><div id="shade"></div>
+<div id="wrap"><header><img id="mark" alt=""><h1 id="title"></h1><div id="msg"></div></header><div id="main"></div><div id="credit"></div></div>
+<script src="/tv.js"></script></body></html>

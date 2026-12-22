@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: tapboard
+    runtime: python
+    region: oregon
+    plan: 0.5c-512mb
+    buildCommand: python3 --version
+    startCommand: python3 server.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: TAPBOARD_DATA
+        value: /var/data/tapboard
+    disk:
+      name: tapboard-data
+      mountPath: /var/data
+      sizeGB: 1

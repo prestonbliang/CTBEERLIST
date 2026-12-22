@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beers on tap</title>
+<link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/staff.css">
+</head><body>
+<main id="gate" hidden>
+ <h1>Beers on tap</h1>
+ <form id="pinform"><label class="field">Enter the PIN or staff code<input id="pin" type="tel" inputmode="numeric" autocomplete="off" required></label>
+ <p id="pinnote" class="bad" role="alert"></p><button class="go">Open</button></form>
+</main>
+
+<div id="app" hidden>
+ <main id="beers">
+  <div id="find">
+   <p id="aim" hidden><span id="aimtext"></span><button id="aimstop" class="link">Cancel</button></p>
+   <label for="q" id="qlabel">Type a beer name</label>
+   <div class="box"><input id="q" type="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="Example: Two Hearted"></div>
+  </div>
+  <div id="results" aria-live="polite" hidden></div>
+  <div id="taps"></div>
+ </main>
+
+ <main id="look" hidden>
+  <div id="screen"><iframe id="tv" title="Preview of the TV" tabindex="-1"></iframe></div>
+  <h2>Colors</h2><div id="themes" class="swatches" role="group" aria-label="Colors"></div>
+  <div id="own" class="pair" hidden><label class="field">Background<input type="color" id="ground"></label><label class="field">Prices and stars<input type="color" id="accent"></label></div>
+  <h2>Lettering</h2><div id="fonts" class="choices" role="group" aria-label="Lettering"></div>
+  <h2>Layout</h2><div id="layouts" class="choices" role="group" aria-label="Layout"></div>
+  <h2>Long lists</h2><div id="fits" class="choices" role="group" aria-label="Long lists"></div>
+  <h2>Words at the top</h2>
+  <label class="field">Heading<input id="title" maxlength="40"></label>
+  <label class="field">Message on the right<input id="message" maxlength="90" placeholder="Example: Happy hour 3 to 6"></label>
+  <h2>Pictures</h2>
+  <div id="pics"></div>
+  <h2>Show on the TV</h2><div id="shows"></div>
+  <div class="dock"><button id="uselook" class="go" disabled>Put this look on the TV</button></div>
+ </main>
+
+ <main id="setup" hidden>
+  <h2>TV address</h2>
+  <p>Open this in the web browser on the TV:</p><p class="address" id="tvaddress"></p>
+  <h2>Sign for staff</h2>
+  <p>Staff scan this with a phone camera to open this page. No PIN needed, so keep it behind the bar.</p>
+  <div id="sign"><p class="signhead">Change the beer list</p><div id="qr"></div><p id="signhow"></p></div>
+  <button id="print">Print the sign</button>
+  <h2>Beer lookup</h2>
+  <p id="keystate"></p>
+  <label class="field">Catalog.beer key<input id="key" autocomplete="off" spellcheck="false" placeholder="Paste the key here"></label>
+  <button id="savekey">Check and save the key</button>
+  <h2>Taps</h2>
+  <label class="field">Your taps, in order<input id="taplist" autocomplete="off" spellcheck="false"></label>
+  <button id="savetaps">Save the taps</button>
+  <h2 id="pinhead">PIN</h2>
+  <p>Changing it signs everyone out, and the old sign stops working.</p>
+  <label class="field" id="pinbox">New PIN<input id="newpin" type="tel" inputmode="numeric" autocomplete="off" maxlength="12"></label>
+  <button id="savepin">Change the PIN</button>
+  <p class="fine">Beer details come from <a href="https://catalog.beer" rel="noreferrer">Catalog.beer</a> (CC BY 4.0). Brewery list from Open Brewery DB.</p>
+ </main>
+
+ <nav aria-label="Pages"><button data-page="beers">Beers</button><button data-page="look">Look</button><button data-page="setup">Setup</button></nav>
+</div>
+
+<dialog id="sheet" aria-labelledby="sheetname"></dialog>
+<div id="toast" role="status"></div>
+<script src="/qrcode.js"></script><script src="/staff.js"></script>
+</body></html>

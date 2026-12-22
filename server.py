@@ -1,0 +1,935 @@
+#!/usr/bin/env python3
+"""Tapboard: a beer list for the TV that staff change from a phone.
+
+Start it:   python3 server.py        (Python 3.8 or newer, nothing to install)
+The TV opens the first address it prints. Phones open the second.
+
+Everything you enter is kept in the "data" folder next to this file.
+
+On your own network it uses plain HTTP and a six-number PIN. On a web host
+(Render, or anywhere TAPBOARD_URL is set to the https address) it switches to a
+16-number code, because a short PIN could be guessed from the internet.
+"""
+import argparse
+import base64
+import concurrent.futures
+import copy
+import csv
+import hashlib
+import hmac
+import html.parser
+import http.client
+import ipaddress
+import json
+import os
+import re
+import secrets
+import socket
+import struct
+import sys
+import tempfile
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WEB = os.path.join(HERE, "web")
+PUBLIC_URL = (os.environ.get("TAPBOARD_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").rstrip("/")
+HOSTED = bool(PUBLIC_URL)
+PIN_LENGTH = 16 if HOSTED else 6
+AGENT = "Tapboard/2 (restaurant beer list)"
+CATALOG = "https://api.catalog.beer"
+TAPS = "A-F, 1-29"  # the starting tap list; change it later on the Setup page
+POURS = [("p5", "5 oz", "taster"), ("p8", "8 oz", "tulip"),  # id, label, container drawing
+         ("p16", "16 oz", "pint"), ("p32", "32 oz stein", "stein")]
+MAX_JSON, MAX_IMAGE, MAX_PAGE = 128 * 1024, 8 * 1024 * 1024, 3 * 1024 * 1024
+CACHE_DAYS = 60
+
+# ---------------------------------------------------------------- text helpers
+
+
+def plain(text):
+    """Lower case, no accents or punctuation, for comparing names."""
+    text = unicodedata.normalize("NFKD", str(text or ""))
+    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text.replace("'", "").replace("\u2019", "")).split())
+
+
+FILLER = {"brewing", "brewery", "breweries", "brewers", "company", "co", "beer",
+          "llc", "inc", "the", "ltd", "brewhouse", "and"}
+
+
+def maker_key(name):
+    words = plain(name).split()
+    return " ".join(w for w in words if w not in FILLER) or " ".join(words)
+
+
+def text(value, limit):
+    if value is None:
+        return ""
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise Problem("Something in that form wasn't text.")
+    return " ".join(str(value).split())[:limit]
+
+
+def number_text(value, top, places=2):
+    """'6.70 %' -> '6.7'. Blank if there is no sensible number."""
+    found = re.search(r"\d+(?:[.,]\d+)?", str(value if value is not None else ""))
+    if not found:
+        return ""
+    amount = float(found.group().replace(",", "."))
+    return "%g" % round(amount, places) if 0 < amount <= top else ""
+
+
+def price_text(value):
+    price = text(value, 10).replace("$ ", "$")
+    if re.fullmatch(r"\d+(\.\d{1,2})?", price):
+        price = "$" + price
+    whole = re.fullmatch(r"(\$\d+)(?:\.0{1,2})?", price)
+    half = re.fullmatch(r"\$\d+\.\d", price)
+    return whole.group(1) if whole else price + "0" if half else price
+
+
+def read_taps(value):
+    """'A-F, 1-29' -> ['A', ..., 'F', '1', ..., '29']"""
+    taps = []
+    for part in re.split(r"[,\n]+", str(value)):
+        part = part.strip().upper()
+        span = re.fullmatch(r"([A-Z]|\d{1,3})\s*(?:-|\u2013|TO)\s*([A-Z]|\d{1,3})", part)
+        if span and span.group(1).isdigit() == span.group(2).isdigit():
+            digits = span.group(1).isdigit()
+            low, high = (int(x) if digits else ord(x) for x in span.groups())
+            if low <= high:
+                taps += [str(n) if digits else chr(n) for n in range(low, high + 1)]
+                continue
+        if re.fullmatch(r"[A-Z0-9]{1,4}", part):
+            taps.append(part)
+        elif part:
+            raise Problem("Couldn't read \"%s\". Write the taps like this: A-F, 1-29" % part)
+    taps = list(dict.fromkeys(taps))
+    if not 1 <= len(taps) <= 200:
+        raise Problem("Write the taps like this: A-F, 1-29 (up to 200).")
+    return taps
+
+
+COLOR_WORDS = [
+    ("black", "stout porter schwarzbier black"),
+    ("brown", "brown dubbel dunkel bock doppelbock quadrupel quad scotch wee"),
+    ("red", "raspberry cherry kriek framboise strawberry flanders berry blackberry cranberry red"),
+    ("copper", "amber altbier marzen oktoberfest festbier vienna irish barleywine esb bitter"),
+    ("hazy", "hazy juicy england neipa witbier wit white hefeweizen weizen weissbier wheat sour gose"),
+    ("straw", "light pilsner pils pilsener helles seltzer berliner lite"),
+    ("gold", "lager kolsch blonde golden cider saison tripel cream"),
+    ("amber", "ipa pale ale"),
+]
+COLORS = [name for name, _ in COLOR_WORDS]
+
+
+def guess_color(style, name=""):
+    for source in (style, name):
+        words = set(plain(source).split())
+        for color, keys in COLOR_WORDS:
+            if words & set(keys.split()):
+                return color
+    return "gold"
+
+
+class Problem(Exception):
+    """A mistake worth explaining to the person using the page."""
+
+    def __init__(self, message, code=400):
+        super().__init__(message)
+        self.code = code
+
+
+# ---------------------------------------------------------------- the look
+
+THEMES = {  # ground, line, ink, soft, accent
+    "bottle": ("Bottle green", "#10302b", "#2c5149", "#f6f1e4", "#a9c2b6", "#f0c75e"),
+    "harbor": ("Harbor blue", "#14274a", "#34497a", "#f1f5fb", "#a9bbd9", "#ffb84d"),
+    "brick": ("Brick", "#4a1d17", "#763c31", "#fbeee2", "#dfb9aa", "#ffc46b"),
+    "slate": ("Slate", "#2a3135", "#4a555b", "#f4f5f0", "#b7c1c5", "#ffd97a"),
+    "black": ("Black", "#000000", "#3a3a3a", "#ffffff", "#b8b8b8", "#f5b82e"),
+    "daylight": ("Daylight", "#ffffff", "#cfd9d1", "#14261f", "#526559", "#1f6b4f"),
+}
+FONTS = ["clean", "slab", "chalk", "poster"]
+SHOWS = ["logos", "taps", "makers", "styles", "abv", "ibu", "ratings", "prices"]
+LOOK = {"theme": "bottle", "ground": "#10302b", "accent": "#f0c75e", "font": "clean",
+        "layout": "list", "fit": "pages", "title": "On Draft", "message": "", "logo": "", "photo": "",
+        "show": {s: s != "ibu" for s in SHOWS}}
+
+
+def new_pin():
+    return "".join(secrets.choice("0123456789") for _ in range(PIN_LENGTH))
+
+
+def rgb(color):
+    return [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+
+
+def mix(one, two, share):
+    return "#" + "".join("%02x" % round(a + (b - a) * share) for a, b in zip(rgb(one), rgb(two)))
+
+
+def contrast(one, two):
+    def light(color):
+        parts = [c / 255 for c in rgb(color)]
+        parts = [c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in parts]
+        return .2126 * parts[0] + .7152 * parts[1] + .0722 * parts[2]
+    high, low = sorted((light(one), light(two)), reverse=True)
+    return (high + .05) / (low + .05)
+
+
+def palette(look):
+    if look["theme"] in THEMES:
+        return dict(zip(("ground", "line", "ink", "soft", "accent"), THEMES[look["theme"]][1:]))
+    ground = look["ground"]
+    ink = max(("#ffffff", "#101614"), key=lambda c: contrast(c, ground))
+    # Prices fall back to the text color when the chosen accent would be hard to read.
+    accent = look["accent"] if contrast(look["accent"], ground) >= 3 else ink
+    return {"ground": ground, "line": mix(ground, ink, .22), "ink": ink,
+            "soft": mix(ground, ink, .78), "accent": accent}
+
+
+# ---------------------------------------------------------------- going online
+
+
+def public_connect(address, timeout=None, source_address=None, **_):
+    """Connect only to public internet addresses.
+
+    Brewery websites come from a database anyone can edit, so a bad entry must
+    not be able to point this program at devices inside the restaurant.
+    """
+    host, port = address
+    error = OSError("No address for %s" % host)
+    for family, kind, proto, _name, where in socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM):
+        if not ipaddress.ip_address(where[0].split("%")[0]).is_global:
+            error = OSError("Not a public address")
+            continue
+        sock = socket.socket(family, kind, proto)
+        try:
+            sock.settimeout(timeout if isinstance(timeout, (int, float)) else 8)
+            sock.connect(where)
+            return sock
+        except OSError as err:
+            sock.close()
+            error = err
+    raise error
+
+
+def _connection(base):
+    class Connection(base):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._create_connection = lambda *a, **k: public_connect(*a, **k)
+    return Connection
+
+
+class _Http(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_connection(http.client.HTTPConnection), req)
+
+
+class _Https(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_connection(http.client.HTTPSConnection), req)
+
+
+def make_opener():
+    # Built by hand so that file: and ftp: addresses are never followed.
+    opener = urllib.request.OpenerDirector()
+    for handler in (_Http(), _Https(), urllib.request.HTTPRedirectHandler(),
+                    urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor()):
+        opener.add_handler(handler)
+    return opener
+
+
+OPENER = make_opener()
+NET_ERRORS = (OSError, http.client.HTTPException, ValueError)
+
+
+def download(url, limit, headers=None):
+    request = urllib.request.Request(url, headers={"User-Agent": AGENT, **(headers or {})})
+    deadline = time.monotonic() + 15
+    with OPENER.open(request, timeout=8) as reply:
+        parts, size = [], 0
+        while True:
+            part = reply.read(65536)
+            if not part:
+                return b"".join(parts), reply.geturl()
+            size += len(part)
+            if size > limit or time.monotonic() > deadline:
+                raise ValueError("Too big or too slow")
+            parts.append(part)
+
+
+# ---------------------------------------------------------------- pictures
+
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif",
+               "webp": "image/webp", "svg": "image/svg+xml"}
+
+
+def image_kind(data):
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data[:4] == b"GIF8":
+        return "gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    start = data[:2000].lstrip(b"\xef\xbb\xbf \r\n\t").lower()
+    if start.startswith((b"<svg", b"<?xml", b"<!--", b"<!doctype svg")) and b"<svg" in start:
+        return "svg"
+    return None
+
+
+def too_small(data, kind):
+    return kind == "png" and min(struct.unpack(">II", data[16:24])) < 60
+
+
+class LogoFinder(html.parser.HTMLParser):
+    """Collect likely logos from a brewery's home page, best kind first."""
+
+    def __init__(self):
+        super().__init__()
+        self.touch, self.logos, self.icons, self.social = [], [], [], []
+
+    def handle_starttag(self, tag, attrs):
+        a = {k: v or "" for k, v in attrs}
+        rel = a.get("rel", "").lower()
+        if tag == "link" and a.get("href"):
+            if "apple-touch-icon" in rel:
+                self.touch.append(a["href"])
+            elif "icon" in rel.split():
+                self.icons.append(a["href"])
+        elif tag == "meta" and a.get("property") in ("og:logo", "og:image") and a.get("content"):
+            self.social.append(a["content"])
+        elif tag == "img":
+            src = a.get("src", "")
+            if not src or src.startswith("data:"):
+                src = a.get("data-src") or a.get("data-lazy-src") or ""
+            hint = " ".join((src, a.get("alt", ""), a.get("class", ""), a.get("id", ""))).lower()
+            if src and "logo" in hint:
+                self.logos.append(src)
+
+    def ranked(self, base):
+        out = []
+        # A social picture is often a photo, so it is offered but never chosen automatically.
+        for links, auto in ((self.touch, True), (self.logos[:4], True),
+                            (self.icons, True), (self.social[:2], False)):
+            for link in links:
+                url = urllib.parse.urljoin(base, link.strip())
+                if url.startswith(("http://", "https://")) and url not in [u for u, _ in out]:
+                    out.append((url, auto))
+        return out[:9]
+
+
+def clean_site(site):
+    site = text(site, 300)
+    if site and not re.match(r"https?://", site, re.I):
+        site = "" if ":" in site.split("/")[0] else "http://" + site
+    try:
+        host = urllib.parse.urlsplit(site).hostname
+    except ValueError:
+        return ""
+    return site if host and "." in host else ""
+
+
+def host_of(site):
+    host = (urllib.parse.urlsplit(site).hostname or "").lower() if site else ""
+    return host[4:] if host.startswith("www.") else host
+
+
+# ---------------------------------------------------------------- storage
+
+
+class Store:
+    def __init__(self, folder):
+        self.folder = folder
+        self.images = os.path.join(folder, "images")
+        self.path = os.path.join(folder, "tapboard.json")
+        self.cache_path = os.path.join(folder, "lookups.json")
+        os.makedirs(self.images, exist_ok=True)
+        self.lock = threading.RLock()
+        self.undo = None
+        if os.path.exists(self.path):
+            try:
+                with open(self.path, encoding="utf-8") as handle:
+                    self.data = json.load(handle)
+                if len(str(self.data["pin"])) < 4:
+                    raise ValueError("the PIN is too short")
+                self.data["beers"], self.data["past"], self.data["rev"], self.data["taps"]
+            except (ValueError, KeyError, TypeError) as err:
+                sys.exit("Could not read %s (%s).\nFix it, or move it away to start fresh."
+                         % (self.path, err))
+        else:
+            self.data = {"pin": new_pin(), "key": "", "rev": 1,
+                         "taps": read_taps(TAPS), "beers": [], "past": [], "logos": {}, "look": copy.deepcopy(LOOK)}
+            self.write()
+        if HOSTED and len(self.data["pin"]) < PIN_LENGTH:
+            self.data["pin"] = new_pin()  # a list moved here from a local computer
+            self.write()
+        try:
+            with open(self.cache_path, encoding="utf-8") as handle:
+                self.cache = json.load(handle)
+        except (OSError, ValueError):
+            self.cache = {}
+        self.tidy_images()
+
+    def _swap(self, path, value):
+        # Write a new file and swap it in, so a power cut can't leave half a list.
+        fd, temp = tempfile.mkstemp(dir=self.folder, prefix=".saving-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(value, handle, indent=1, ensure_ascii=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp, path)
+        except BaseException:
+            if os.path.exists(temp):
+                os.unlink(temp)
+            raise
+
+    def write(self):
+        self._swap(self.path, self.data)
+
+    def change(self, work, undoable=False):
+        """Run work(data) on a copy, save it, then make it current."""
+        with self.lock:
+            fresh = copy.deepcopy(self.data)
+            result = work(fresh)
+            fresh["rev"] += 1
+            before, self.data = self.data, fresh
+            try:
+                self.write()
+            except OSError as err:
+                self.data = before
+                raise Problem("Couldn't save. The computer may be out of space (%s)."
+                              % err.strerror, 500)
+            if undoable:
+                self.undo = {"id": uuid.uuid4().hex, "beers": before["beers"], "past": before["past"]}
+            return result
+
+    def tidy_images(self):
+        used = set(self.data["logos"].values())
+        used |= {self.data["look"].get("logo"), self.data["look"].get("photo")}
+        used |= {b.get("logo") for b in self.data["beers"] + self.data["past"]}
+        for name in os.listdir(self.images):
+            if name not in used:
+                os.unlink(os.path.join(self.images, name))
+
+    def keep_image(self, data):
+        kind = image_kind(data)
+        if not kind:
+            raise Problem("That file isn't a picture this can use. Try a JPG or PNG.")
+        name = hashlib.sha256(data).hexdigest()[:20] + "." + kind
+        path = os.path.join(self.images, name)
+        if not os.path.exists(path):
+            fd, temp = tempfile.mkstemp(dir=self.images)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+            os.replace(temp, path)
+        return name
+
+    def has_image(self, name):
+        return bool(isinstance(name, str) and re.fullmatch(r"[0-9a-f]{20}\.[a-z]{3,4}", name)
+                    and os.path.exists(os.path.join(self.images, name)))
+
+    def remember_lookup(self, query, found):
+        with self.lock:
+            old = time.time() - CACHE_DAYS * 86400
+            self.cache = {q: v for q, v in self.cache.items() if v["at"] > old}
+            self.cache[query] = {"at": time.time(), "beers": found}
+            while len(self.cache) > 3000:
+                self.cache.pop(next(iter(self.cache)))
+            try:
+                self._swap(self.cache_path, self.cache)
+            except OSError:
+                pass  # only a convenience; the search still worked
+
+
+# ---------------------------------------------------------------- the app
+
+
+class App:
+    def __init__(self, folder, port):
+        self.store = Store(folder)
+        self.port = port
+        self.site_locks, self.site_found, self.lock = {}, {}, threading.Lock()
+        self.breweries, self.by_maker = [], {}
+        with open(os.path.join(HERE, "breweries.csv"), encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                row["find"] = plain(row["name"])
+                self.breweries.append(row)
+                self.by_maker.setdefault(maker_key(row["name"]), set()).add(row["website"])
+        self.files, stamp = {}, hashlib.sha256()
+        for root, _dirs, names in os.walk(WEB):
+            for name in sorted(names):
+                path = os.path.join(root, name)
+                with open(path, "rb") as handle:
+                    data = handle.read()
+                self.files[os.path.relpath(path, WEB).replace(os.sep, "/")] = data
+                stamp.update(name.encode() + data)
+        self.page = stamp.hexdigest()[:12]
+
+    # -- what the pages read
+
+    def board(self, look=None):
+        data = self.store.data
+        look = look or data["look"]
+        place = {t: i for i, t in enumerate(data["taps"])}
+        beers = sorted(data["beers"], key=lambda b: place.get(b["tap"], 999))
+        keep = ("id", "tap", "name", "maker", "style", "abv", "ibu", "rating", "prices", "color", "logo")
+        return {"rev": data["rev"], "page": self.page, "look": look, "palette": palette(look),
+                "pours": [{"id": i, "label": n, "shape": g} for i, n, g in POURS],
+                "credit": any(b.get("from") == "catalog" for b in beers),
+                "beers": [{k: b[k] for k in keep} for b in beers]}
+
+    def state(self):
+        with self.store.lock:
+            out = self.board()
+            sites = {b["id"]: b.get("site", "") for b in self.store.data["beers"]}
+            for beer in out["beers"]:
+                beer["site"] = sites[beer["id"]]
+            out.update(hosted=HOSTED, taps=self.store.data["taps"], lookup=bool(self.store.data["key"]), address=self.addresses(),
+                       undo=self.store.undo["id"] if self.store.undo else None,
+                       themes={k: {"name": v[0], "ground": v[1], "ink": v[3], "accent": v[5]}
+                               for k, v in THEMES.items()})
+            return out
+
+    def addresses(self):
+        return PUBLIC_URL or "http://%s:%d" % (lan_address(), self.port)
+
+    # -- finding beers
+
+    def search(self, body):
+        query = text(body.get("q"), 100)
+        words = plain(query).split()
+        if not words:
+            return {"past": [], "found": [], "note": ""}
+        data = self.store.data
+        past, seen = [], set()
+        for beer in data["beers"] + data["past"]:
+            hay = plain(beer["name"] + " " + beer["maker"])
+            key = (plain(beer["name"]), maker_key(beer["maker"]))
+            if key not in seen and all(w in hay for w in words):
+                seen.add(key)
+                past.append({**beer, "on": beer in data["beers"]})
+        note, found = "", []
+        if not data["key"]:
+            note = "nokey"
+        elif len(query) >= 3 and body.get("online"):
+            try:
+                found = self.catalog(" ".join(words), data["key"])
+            except Problem as err:
+                note = str(err)
+        found = [b for b in found if (plain(b["name"]), maker_key(b["maker"])) not in seen]
+        return {"past": past[:5], "found": found[:12], "note": note}
+
+    def catalog(self, query, key):
+        saved = self.store.cache.get(query)
+        if saved and saved["at"] > time.time() - CACHE_DAYS * 86400:
+            return saved["beers"]
+        found = self.ask_catalog(query, key)
+        self.store.remember_lookup(query, found)
+        return found
+
+    def ask_catalog(self, query, key):
+        url = CATALOG + "/beer/search?" + urllib.parse.urlencode({"q": query, "count": 15})
+        login = base64.b64encode((key + ":").encode()).decode()
+        try:
+            raw, _ = download(url, MAX_PAGE, {"Accept": "application/json",
+                                              "Authorization": "Basic " + login})
+            rows = json.loads(raw)["data"]
+        except urllib.error.HTTPError as err:
+            if err.code in (401, 403):
+                raise Problem("The beer lookup key isn't working. Check it on the Setup page.")
+            if err.code == 402:
+                raise Problem("This month's free beer lookups are used up. Type the beer in yourself.")
+            if err.code == 404:
+                return []
+            raise Problem("Beer lookup isn't answering right now. Type the beer in yourself.")
+        except NET_ERRORS + (KeyError, TypeError):
+            raise Problem("Can't reach beer lookup. Check the internet, or type the beer in yourself.")
+        out = []
+        for row in rows if isinstance(rows, list) else []:
+            brewer = row.get("brewer") or {}
+            name = text(row.get("name"), 80)
+            if name:
+                out.append({"name": name, "maker": text(brewer.get("name"), 80),
+                            "style": text(row.get("style"), 60), "abv": number_text(row.get("abv"), 70),
+                            "ibu": number_text(row.get("ibu"), 1000),
+                            "site": clean_site(brewer.get("url")), "from": "catalog"})
+        return out
+
+    def find_breweries(self, body):
+        query = plain(text(body.get("q"), 80))
+        if len(query) < 2:
+            return {"breweries": []}
+        hits = [b for b in self.breweries if query in b["find"]]
+        hits.sort(key=lambda b: (not b["find"].startswith(query), len(b["find"])))
+        return {"breweries": [{"name": b["name"], "where": ", ".join(filter(None, (b["city"], b["state"]))),
+                               "site": b["website"]} for b in hits[:6]]}
+
+    def site_for(self, maker):
+        """The brewery's website, only when the name points to exactly one."""
+        sites = self.by_maker.get(maker_key(maker), set())
+        return next(iter(sites)) if len({host_of(s) for s in sites}) == 1 else ""
+
+    # -- logos
+
+    def find_logos(self, site):
+        site = clean_site(site)
+        if not site:
+            return []
+        host = host_of(site)
+        with self.lock:
+            guard = self.site_locks.setdefault(host, threading.Lock())
+        with guard:
+            when, found = self.site_found.get(host, (0, []))
+            if time.monotonic() - when < 3600 and when:
+                return found
+            found = self.read_logos(site)
+            self.site_found[host] = (time.monotonic(), found)
+            return found
+
+    def read_logos(self, site):
+        try:
+            page, base = download(site, MAX_PAGE, {"Accept": "text/html"})
+        except NET_ERRORS:
+            return []
+        finder = LogoFinder()
+        finder.feed(page.decode("utf-8", "replace"))
+
+        def fetch(item):
+            url, auto = item
+            try:
+                data, _ = download(url, MAX_IMAGE)
+                kind = image_kind(data)
+                if kind and not too_small(data, kind):
+                    return {"id": self.store.keep_image(data), "auto": auto}
+            except NET_ERRORS + (Problem, struct.error):
+                pass
+            return None
+
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            hits = [h for h in pool.map(fetch, finder.ranked(base)) if h]
+        out = []
+        for hit in hits:
+            if hit["id"] not in [o["id"] for o in out]:
+                out.append(hit)
+        return out
+
+    def logos(self, body):
+        maker = text(body.get("maker"), 80)
+        site = clean_site(body.get("site")) or self.site_for(maker)
+        kept = self.store.data["logos"].get(maker_key(maker)) if maker else None
+        found = self.find_logos(site)
+        ids = ([kept] if kept else []) + [f["id"] for f in found if f["id"] != kept]
+        best = kept or next((f["id"] for f in found if f["auto"]), "")
+        return {"logos": ids, "best": best}
+
+    def fill_logo(self, beer_id):
+        """Find a logo in the background so adding a beer never waits on a website."""
+        beer = next((b for b in self.store.data["beers"] if b["id"] == beer_id), None)
+        if not beer or beer["logo"]:
+            return
+        best = self.logos(beer)["best"]
+        if not best:
+            return
+
+        def work(data):
+            data["logos"].setdefault(maker_key(beer["maker"]), best)
+            for other in data["beers"]:
+                if other["id"] == beer_id and not other["logo"]:
+                    other["logo"] = best
+        self.store.change(work)
+
+    # -- changing the list
+
+    def save_beer(self, body):
+        name = text(body.get("name"), 80)
+        if not name:
+            raise Problem("Give the beer a name.")
+        tap = text(body.get("tap"), 4).upper()
+        sent = body.get("prices") if isinstance(body.get("prices"), dict) else {}
+        prices = {i: price_text(sent.get(i)) for i, _name, _shape in POURS}
+        logo = body.get("logo") or ""
+        if logo != "none" and logo and not self.store.has_image(logo):
+            logo = ""
+        maker, style = text(body.get("maker"), 80), text(body.get("style"), 60)
+        color = body.get("color")
+        beer = {"id": uuid.uuid4().hex[:12], "tap": tap, "name": name, "maker": maker, "style": style,
+                "abv": number_text(body.get("abv"), 70), "ibu": number_text(body.get("ibu"), 1000),
+                "rating": number_text(body.get("rating"), 5), "prices": prices,
+                "color": color if color in COLORS else guess_color(style, name), "logo": logo,
+                "site": clean_site(body.get("site")),
+                "from": "catalog" if body.get("from") == "catalog" else ""}
+
+        def work(data):
+            beers, old = data["beers"], None
+            if tap not in data["taps"]:
+                raise Problem("Pick which tap it's on.")
+            there = next((b for b in beers if b["tap"] == tap), None)
+            if there and there["id"] not in (body.get("id"), body.get("replace")):
+                raise Problem("Tap %s already has %s. Pick another tap." % (tap, there["name"]), 409)
+            if body.get("id"):
+                old = next((b for b in beers if b["id"] == body["id"]), None)
+                if not old:
+                    raise Problem("Someone already took that beer off.", 409)
+                beer["id"], beer["from"] = old["id"], old.get("from", "")
+                beers[beers.index(old)] = beer
+            else:
+                if body.get("replace"):
+                    old = next((b for b in beers if b["id"] == body["replace"]), None)
+                    if old:
+                        beers.remove(old)
+                        retire(data, old)
+                beers.append(beer)
+                data["past"] = [p for p in data["past"] if not same(p, beer)]
+            key = maker_key(maker)
+            if key and logo not in ("", "none") and (body.get("logo_picked") or key not in data["logos"]):
+                data["logos"][key] = logo
+            if key and not beer["logo"]:
+                beer["logo"] = data["logos"].get(key, "")
+        self.store.change(work, undoable=True)
+        if not beer["logo"]:
+            threading.Thread(target=self.fill_logo, args=(beer["id"],), daemon=True).start()
+        return self.state()
+
+    def remove(self, body):
+        def work(data):
+            old = next((b for b in data["beers"] if b["id"] == body.get("id")), None)
+            if not old:
+                raise Problem("Someone already took that beer off.", 409)
+            data["beers"].remove(old)
+            retire(data, old)
+        self.store.change(work, undoable=True)
+        return self.state()
+
+    def undo(self, body):
+        with self.store.lock:
+            step = self.store.undo
+            if not step or step["id"] != body.get("undo"):
+                raise Problem("The list has changed since then, so that can't be undone.", 409)
+
+            def work(data):
+                data["beers"], data["past"] = copy.deepcopy(step["beers"]), copy.deepcopy(step["past"])
+            self.store.change(work)
+            self.store.undo = None
+            return self.state()
+
+    # -- look and setup
+
+    def clean_look(self, raw):
+        if not isinstance(raw, dict):
+            raise Problem("Expected look settings.")
+        look = copy.deepcopy(LOOK)
+        if raw.get("theme") in list(THEMES) + ["own"]:
+            look["theme"] = raw["theme"]
+        for key in ("ground", "accent"):
+            if re.fullmatch(r"#[0-9a-fA-F]{6}", str(raw.get(key))):
+                look[key] = raw[key].lower()
+        look["font"] = raw.get("font") if raw.get("font") in FONTS else "clean"
+        look["layout"] = "cards" if raw.get("layout") == "cards" else "list"
+        look["fit"] = "all" if raw.get("fit") == "all" else "pages"
+        look["title"], look["message"] = text(raw.get("title"), 40), text(raw.get("message"), 90)
+        for key in ("logo", "photo"):
+            look[key] = raw.get(key) if self.store.has_image(raw.get(key)) else ""
+        show = raw.get("show") if isinstance(raw.get("show"), dict) else {}
+        look["show"] = {s: bool(show.get(s, LOOK["show"][s])) for s in SHOWS}
+        return look
+
+    def preview(self, body):
+        return self.board(self.clean_look(body.get("look")))
+
+    def save_look(self, body):
+        look = self.clean_look(body.get("look"))
+        self.store.change(lambda data: data.update(look=look))
+        return self.state()
+
+    def setup(self, body):
+        if "key" in body:
+            key = text(body["key"], 200)
+            if key:
+                self.ask_catalog("pale ale", key)  # raises a readable Problem if the key is bad
+            self.store.change(lambda data: data.update(key=key))
+        if "taps" in body:
+            taps = read_taps(body["taps"])
+            busy = [b["tap"] for b in self.store.data["beers"] if b["tap"] not in taps]
+            if busy:
+                raise Problem("Take the beer off tap %s first, or keep that tap in the list." % busy[0])
+            self.store.change(lambda data: data.update(taps=taps))
+        if "pin" in body:
+            pin = new_pin() if HOSTED else text(body["pin"], 12)
+            if not HOSTED and not re.fullmatch(r"\d{4,12}", pin):
+                raise Problem("Use 4 to 12 numbers for the PIN.")
+            self.store.change(lambda data: data.update(pin=pin))
+            return {**self.state(), "pin": pin}
+        return self.state()
+
+
+def same(one, two):
+    return plain(one["name"]) == plain(two["name"]) and maker_key(one["maker"]) == maker_key(two["maker"])
+
+
+def retire(data, beer):
+    data["past"] = ([beer] + [p for p in data["past"] if not same(p, beer)])[:500]
+
+
+# ---------------------------------------------------------------- web server
+
+
+class PinGuard:
+    """Ten wrong PINs in five minutes locks that phone out for a while."""
+
+    def __init__(self):
+        self.fails, self.lock = {}, threading.Lock()
+
+    def check(self, who, given, pin):
+        now = time.monotonic()
+        with self.lock:
+            recent = [t for t in self.fails.get(who, []) if now - t < 300]
+            self.fails[who] = recent
+            # On a web host every visitor can seem to share one address, so a lockout would
+            # let a stranger shut out the staff. The 16-number code is the protection there.
+            if len(recent) >= 10 and not HOSTED:
+                raise Problem("Too many wrong PINs. Wait five minutes and try again.", 429)
+            if hmac.compare_digest(given.encode("utf-8", "replace"), pin.encode()):
+                self.fails.pop(who, None)
+                return
+            if not HOSTED:
+                recent.append(now)
+        raise Problem("That PIN isn't right.", 403)
+
+
+FILE_TYPES = {"html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8",
+              "css": "text/css; charset=utf-8", "woff2": "font/woff2"}
+PAGES = {"/": "tv.html", "/staff": "staff.html", "/staff/": "staff.html"}
+PAGE_RULES = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+              "script-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+
+
+def make_handler(app):
+    guard = PinGuard()
+    actions = {"login": lambda body: app.state(), "state": lambda body: app.state(),
+               "search": app.search, "breweries": app.find_breweries, "logos": app.logos,
+               "beer": app.save_beer, "remove": app.remove, "undo": app.undo,
+               "preview": app.preview, "look": app.save_look, "setup": app.setup}
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "Tapboard"
+        sys_version = ""
+        timeout = 20
+
+        def log_message(self, *args):
+            pass
+
+        def reply(self, code, data, kind="application/json", cache="no-store", rules=None):
+            if not isinstance(data, bytes):
+                data = json.dumps(data).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", cache)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            if rules:
+                self.send_header("Content-Security-Policy", rules)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            name = PAGES.get(path, path[1:])
+            if path == "/healthz":
+                return self.reply(200, {"ok": True})
+            if path == "/api/board":
+                # The TV says what it already has, so an unchanged list costs almost nothing.
+                have = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("have", [""])[0]
+                if have == "%s-%s" % (app.store.data["rev"], app.page):
+                    return self.reply(204, b"")
+                return self.reply(200, app.board())
+            if name in app.files:
+                kind = name.rsplit(".", 1)[-1]
+                cache = "max-age=604800" if kind == "woff2" else "no-cache"
+                return self.reply(200, app.files[name], FILE_TYPES.get(kind, "text/plain"), cache,
+                                  PAGE_RULES if kind == "html" else None)
+            if path.startswith("/img/") and app.store.has_image(path[5:]):
+                with open(os.path.join(app.store.images, path[5:]), "rb") as handle:
+                    data = handle.read()
+                # The sandbox rule stops a downloaded SVG from running anything.
+                return self.reply(200, data, IMAGE_TYPES[path.rsplit(".", 1)[1]],
+                                  "max-age=31536000, immutable",
+                                  "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+            self.reply(404, {"error": "Not found."})
+
+        def do_POST(self):
+            self.close_connection = True
+            try:
+                guard.check(self.client_address[0], self.headers.get("X-Pin", ""),
+                            app.store.data["pin"])
+                name = self.path[5:] if self.path.startswith("/api/") else ""
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    raise Problem("Bad request.")
+                if not 0 <= length <= (MAX_IMAGE if name == "image" else MAX_JSON):
+                    raise Problem("That file is too big.", 413)
+                raw = self.rfile.read(length)
+                if name == "image":
+                    return self.reply(200, {"id": app.store.keep_image(raw)})
+                if name not in actions:
+                    raise Problem("Not found.", 404)
+                try:
+                    body = json.loads(raw or b"{}")
+                except ValueError:
+                    raise Problem("Bad request.")
+                if not isinstance(body, dict):
+                    raise Problem("Bad request.")
+                self.reply(200, actions[name](body))
+            except Problem as err:
+                self.reply(err.code, {"error": str(err)})
+
+    return Handler
+
+
+def lan_address():
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("192.0.2.1", 9))  # sends nothing; it only picks the network in use
+        return probe.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        probe.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="A beer list for the TV that staff change from a phone.")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT") or 8080))
+    parser.add_argument("--data", default=os.environ.get("TAPBOARD_DATA") or os.path.join(HERE, "data"), help="folder for the saved list")
+    args = parser.parse_args()
+    app = App(args.data, args.port)
+    try:
+        server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(app))
+    except OSError as err:
+        sys.exit("Can't use port %d (%s). Is Tapboard already running?" % (args.port, err.strerror))
+    server.daemon_threads = True
+    print("On the TV:    %s/\nOn phones:    %s/staff\nPIN:          %s\n\nLeave this running. Ctrl+C stops it."
+          % (app.addresses(), app.addresses(),
+             " ".join(re.findall(".{1,4}", app.store.data["pin"])) if HOSTED else app.store.data["pin"]), flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
