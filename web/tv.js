@@ -126,7 +126,7 @@
  function poll(){
   var x=new XMLHttpRequest();x.open('GET','/api/board?have='+(version&&board?board.rev+'-'+version:'')+'&t='+Date.now());x.timeout=5000;
   x.onload=function(){if(x.status===200){try{take(x.responseText)}catch(e){}}};
-  x.onloadend=function(){setTimeout(poll,POLL)};x.send()}
+  x.onloadend=function(){setTimeout(poll,board&&board.poll?board.poll*1000:POLL)};x.send()}
 
  if(preview){
   window.addEventListener('message',function(e){if(e.origin===location.origin&&e.source===parent){board=e.data;draw()}});

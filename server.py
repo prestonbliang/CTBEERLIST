@@ -6,6 +6,8 @@ The TV opens the first address it prints. Phones open the second.
 
 Everything you enter is kept in the "data" folder next to this file.
 
+On Vercel, api/index.py starts it instead and the list is kept in a database.
+
 On your own network it uses plain HTTP and a six-number PIN. On a web host
 (Render, or anywhere TAPBOARD_URL is set to the https address) it switches to a
 16-number code, because a short PIN could be guessed from the internet.
@@ -37,17 +39,24 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from cloudstore import CloudStore
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
+ON_VERCEL = bool(os.environ.get("VERCEL"))
 PUBLIC_URL = (os.environ.get("TAPBOARD_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").rstrip("/")
-HOSTED = bool(PUBLIC_URL)
+if ON_VERCEL and not PUBLIC_URL and os.environ.get("VERCEL_PROJECT_PRODUCTION_URL"):
+    PUBLIC_URL = "https://" + os.environ["VERCEL_PROJECT_PRODUCTION_URL"]
+HOSTED = ON_VERCEL or bool(PUBLIC_URL)
+TV_SECONDS = 12 if ON_VERCEL else 4  # how often the TV checks; slower on Vercel to stay in the free limits
 PIN_LENGTH = 16 if HOSTED else 6
 AGENT = "Tapboard/2 (restaurant beer list)"
 CATALOG = "https://api.catalog.beer"
 TAPS = "A-F, 1-29"  # the starting tap list; change it later on the Setup page
 POURS = [("p5", "5 oz", "taster"), ("p8", "8 oz", "tulip"),  # id, label, container drawing
          ("p16", "16 oz", "pint"), ("p32", "32 oz stein", "stein")]
-MAX_JSON, MAX_IMAGE, MAX_PAGE = 128 * 1024, 8 * 1024 * 1024, 3 * 1024 * 1024
+MAX_JSON, MAX_PAGE = 128 * 1024, 3 * 1024 * 1024
+MAX_IMAGE = (3 if ON_VERCEL else 8) * 1024 * 1024
 CACHE_DAYS = 60
 
 # ---------------------------------------------------------------- text helpers
@@ -166,6 +175,11 @@ LOOK = {"theme": "bottle", "ground": "#10302b", "accent": "#f0c75e", "font": "cl
 
 def new_pin():
     return "".join(secrets.choice("0123456789") for _ in range(PIN_LENGTH))
+
+
+def blank_data(pin):
+    return {"pin": pin, "key": "", "rev": 1, "taps": read_taps(TAPS), "beers": [], "past": [],
+            "logos": {}, "look": copy.deepcopy(LOOK), "undo": None}
 
 
 def rgb(color):
@@ -289,6 +303,13 @@ def image_kind(data):
     return None
 
 
+def image_name(data):
+    kind = image_kind(data)
+    if not kind:
+        raise Problem("That file isn't a picture this can use. Try a JPG or PNG.")
+    return hashlib.sha256(data).hexdigest()[:20] + "." + kind
+
+
 def too_small(data, kind):
     return kind == "png" and min(struct.unpack(">II", data[16:24])) < 60
 
@@ -357,7 +378,7 @@ class Store:
         self.cache_path = os.path.join(folder, "lookups.json")
         os.makedirs(self.images, exist_ok=True)
         self.lock = threading.RLock()
-        self.undo = None
+        self.step = None
         if os.path.exists(self.path):
             try:
                 with open(self.path, encoding="utf-8") as handle:
@@ -369,9 +390,9 @@ class Store:
                 sys.exit("Could not read %s (%s).\nFix it, or move it away to start fresh."
                          % (self.path, err))
         else:
-            self.data = {"pin": new_pin(), "key": "", "rev": 1,
-                         "taps": read_taps(TAPS), "beers": [], "past": [], "logos": {}, "look": copy.deepcopy(LOOK)}
+            self.data = blank_data(new_pin())
             self.write()
+        self.data["undo"] = None  # undo steps don't outlive a restart
         if HOSTED and len(self.data["pin"]) < PIN_LENGTH:
             self.data["pin"] = new_pin()  # a list moved here from a local computer
             self.write()
@@ -405,6 +426,8 @@ class Store:
             fresh = copy.deepcopy(self.data)
             result = work(fresh)
             fresh["rev"] += 1
+            if undoable:
+                fresh["undo"] = uuid.uuid4().hex
             before, self.data = self.data, fresh
             try:
                 self.write()
@@ -413,8 +436,14 @@ class Store:
                 raise Problem("Couldn't save. The computer may be out of space (%s)."
                               % err.strerror, 500)
             if undoable:
-                self.undo = {"id": uuid.uuid4().hex, "beers": before["beers"], "past": before["past"]}
+                self.step = {"id": fresh["undo"], "beers": before["beers"], "past": before["past"]}
             return result
+
+    def refresh(self):
+        pass  # this store is the only one writing, so what it holds is always current
+
+    def undo_step(self, step_id):
+        return self.step if self.step and step_id and self.data["undo"] == step_id == self.step["id"] else None
 
     def tidy_images(self):
         used = set(self.data["logos"].values())
@@ -425,10 +454,7 @@ class Store:
                 os.unlink(os.path.join(self.images, name))
 
     def keep_image(self, data):
-        kind = image_kind(data)
-        if not kind:
-            raise Problem("That file isn't a picture this can use. Try a JPG or PNG.")
-        name = hashlib.sha256(data).hexdigest()[:20] + "." + kind
+        name = image_name(data)
         path = os.path.join(self.images, name)
         if not os.path.exists(path):
             fd, temp = tempfile.mkstemp(dir=self.images)
@@ -440,6 +466,16 @@ class Store:
     def has_image(self, name):
         return bool(isinstance(name, str) and re.fullmatch(r"[0-9a-f]{20}\.[a-z]{3,4}", name)
                     and os.path.exists(os.path.join(self.images, name)))
+
+    def read_image(self, name):
+        if not self.has_image(name):
+            return None
+        with open(os.path.join(self.images, name), "rb") as handle:
+            return handle.read()
+
+    def find_lookup(self, query):
+        saved = self.cache.get(query)
+        return saved["beers"] if saved and saved["at"] > time.time() - CACHE_DAYS * 86400 else None
 
     def remember_lookup(self, query, found):
         with self.lock:
@@ -459,7 +495,10 @@ class Store:
 
 class App:
     def __init__(self, folder, port):
-        self.store = Store(folder)
+        if ON_VERCEL:
+            self.store = CloudStore(Problem, blank_data, image_name, PIN_LENGTH)
+        else:
+            self.store = Store(folder)
         self.port = port
         self.site_locks, self.site_found, self.lock = {}, {}, threading.Lock()
         self.breweries, self.by_maker = [], {}
@@ -486,7 +525,7 @@ class App:
         place = {t: i for i, t in enumerate(data["taps"])}
         beers = sorted(data["beers"], key=lambda b: place.get(b["tap"], 999))
         keep = ("id", "tap", "name", "maker", "style", "abv", "ibu", "rating", "prices", "color", "logo")
-        return {"rev": data["rev"], "page": self.page, "look": look, "palette": palette(look),
+        return {"rev": data["rev"], "page": self.page, "poll": TV_SECONDS, "look": look, "palette": palette(look),
                 "pours": [{"id": i, "label": n, "shape": g} for i, n, g in POURS],
                 "credit": any(b.get("from") == "catalog" for b in beers),
                 "beers": [{k: b[k] for k in keep} for b in beers]}
@@ -498,7 +537,7 @@ class App:
             for beer in out["beers"]:
                 beer["site"] = sites[beer["id"]]
             out.update(hosted=HOSTED, taps=self.store.data["taps"], lookup=bool(self.store.data["key"]), address=self.addresses(),
-                       undo=self.store.undo["id"] if self.store.undo else None,
+                       undo=self.store.data.get("undo"),
                        themes={k: {"name": v[0], "ground": v[1], "ink": v[3], "accent": v[5]}
                                for k, v in THEMES.items()})
             return out
@@ -533,9 +572,9 @@ class App:
         return {"past": past[:5], "found": found[:12], "note": note}
 
     def catalog(self, query, key):
-        saved = self.store.cache.get(query)
-        if saved and saved["at"] > time.time() - CACHE_DAYS * 86400:
-            return saved["beers"]
+        saved = self.store.find_lookup(query)
+        if saved is not None:
+            return saved
         found = self.ask_catalog(query, key)
         self.store.remember_lookup(query, found)
         return found
@@ -635,14 +674,15 @@ class App:
         best = kept or next((f["id"] for f in found if f["auto"]), "")
         return {"logos": ids, "best": best}
 
-    def fill_logo(self, beer_id):
-        """Find a logo in the background so adding a beer never waits on a website."""
+    def fill_logo(self, body):
+        """The phone asks for this after adding a beer, so adding never waits on a website."""
+        beer_id = body.get("id")
         beer = next((b for b in self.store.data["beers"] if b["id"] == beer_id), None)
         if not beer or beer["logo"]:
-            return
+            return self.state()
         best = self.logos(beer)["best"]
         if not best:
-            return
+            return self.state()
 
         def work(data):
             data["logos"].setdefault(maker_key(beer["maker"]), best)
@@ -650,6 +690,7 @@ class App:
                 if other["id"] == beer_id and not other["logo"]:
                     other["logo"] = best
         self.store.change(work)
+        return self.state()
 
     # -- changing the list
 
@@ -699,8 +740,6 @@ class App:
             if key and not beer["logo"]:
                 beer["logo"] = data["logos"].get(key, "")
         self.store.change(work, undoable=True)
-        if not beer["logo"]:
-            threading.Thread(target=self.fill_logo, args=(beer["id"],), daemon=True).start()
         return self.state()
 
     def remove(self, body):
@@ -715,14 +754,14 @@ class App:
 
     def undo(self, body):
         with self.store.lock:
-            step = self.store.undo
-            if not step or step["id"] != body.get("undo"):
+            step = self.store.undo_step(body.get("undo"))
+            if not step:
                 raise Problem("The list has changed since then, so that can't be undone.", 409)
 
             def work(data):
                 data["beers"], data["past"] = copy.deepcopy(step["beers"]), copy.deepcopy(step["past"])
+                data["undo"] = None
             self.store.change(work)
-            self.store.undo = None
             return self.state()
 
     # -- look and setup
@@ -820,7 +859,7 @@ def make_handler(app):
     guard = PinGuard()
     actions = {"login": lambda body: app.state(), "state": lambda body: app.state(),
                "search": app.search, "breweries": app.find_breweries, "logos": app.logos,
-               "beer": app.save_beer, "remove": app.remove, "undo": app.undo,
+               "beer": app.save_beer, "fill": app.fill_logo, "remove": app.remove, "undo": app.undo,
                "preview": app.preview, "look": app.save_look, "setup": app.setup}
 
     class Handler(BaseHTTPRequestHandler):
@@ -845,13 +884,29 @@ def make_handler(app):
             self.end_headers()
             self.wfile.write(data)
 
+        def find_path(self):
+            """If the web host replaced the address while routing, read the original it passed along."""
+            if self.path.startswith("/api/index?"):
+                sent = urllib.parse.parse_qsl(self.path.split("?", 1)[1])
+                path = dict(sent).get("tapboard_path", "")
+                rest = urllib.parse.urlencode([pair for pair in sent if pair[0] != "tapboard_path"])
+                self.path = "/" + path.lstrip("/") + ("?" + rest if rest else "")
+
         def do_GET(self):
+            self.find_path()
+            try:
+                self.answer()
+            except Problem as err:
+                self.reply(err.code, {"error": str(err)})
+
+        def answer(self):
             path = self.path.split("?")[0]
             name = PAGES.get(path, path[1:])
             if path == "/healthz":
                 return self.reply(200, {"ok": True})
             if path == "/api/board":
                 # The TV says what it already has, so an unchanged list costs almost nothing.
+                app.store.refresh()
                 have = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("have", [""])[0]
                 if have == "%s-%s" % (app.store.data["rev"], app.page):
                     return self.reply(204, b"")
@@ -861,21 +916,22 @@ def make_handler(app):
                 cache = "max-age=604800" if kind == "woff2" else "no-cache"
                 return self.reply(200, app.files[name], FILE_TYPES.get(kind, "text/plain"), cache,
                                   PAGE_RULES if kind == "html" else None)
-            if path.startswith("/img/") and app.store.has_image(path[5:]):
-                with open(os.path.join(app.store.images, path[5:]), "rb") as handle:
-                    data = handle.read()
+            data = app.store.read_image(path[5:]) if path.startswith("/img/") else None
+            if data:
                 # The sandbox rule stops a downloaded SVG from running anything.
                 return self.reply(200, data, IMAGE_TYPES[path.rsplit(".", 1)[1]],
-                                  "max-age=31536000, immutable",
+                                  "public, max-age=31536000, s-maxage=31536000, immutable",
                                   "sandbox; default-src 'none'; style-src 'unsafe-inline'")
             self.reply(404, {"error": "Not found."})
 
         def do_POST(self):
             self.close_connection = True
+            self.find_path()
             try:
+                app.store.refresh()
                 guard.check(self.client_address[0], self.headers.get("X-Pin", ""),
                             app.store.data["pin"])
-                name = self.path[5:] if self.path.startswith("/api/") else ""
+                name = self.path.split("?")[0][5:] if self.path.startswith("/api/") else ""
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
                 except ValueError:

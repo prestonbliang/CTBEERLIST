@@ -2,7 +2,19 @@
 
 A beer list for the restaurant TV. Staff change it from their phones.
 
-## Option 1: host it online (recommended)
+## Try it free on Vercel
+
+Vercel's free plan is for personal, non-commercial use, so this is for trying it out. Move to Option 1 or 2 before a restaurant relies on it.
+
+1. At https://vercel.com/new, import this repository. Leave the build settings alone.
+2. Under **Environment Variables**, add `STAFF_CODE` with 16 random numbers. This is the staff password. Then deploy.
+3. In the project, open **Storage** and create an **Upstash Redis** database on the free plan, in a US West region if you're on the West Coast. Connect it to this project and keep the suggested variable names.
+4. Open **Deployments** and redeploy the latest one, so it picks up the database.
+5. Open your project's address with `/staff` on the end, enter the code, and go to **Setup**. Add your Catalog.beer key under **Beer lookup**.
+
+The TV address is the project's address on its own. On Vercel the TV checks for changes every 12 seconds, which keeps one or two TVs inside the free limits. If the staff code is lost, change `STAFF_CODE` and redeploy.
+
+## Option 1: host it online for the restaurant
 
 Nothing runs at the restaurant except the TV's web browser. These steps use Render, about $7.25 a month in December 2026.
 

@@ -143,7 +143,8 @@ function openSheet(source,isNew,manual){
   if(!b.tap)throw new Error('Every tap has a beer. Touch a tap in the list to swap one.');
   const swapped=aim&&aim.old&&isNew&&b.tap===aim.tap;
   take(await api('beer',Object.assign({},b,{logo_picked:picked,replace:swapped?aim.old.id:undefined})));
-  d.close();takeAim(null);search();toast(isNew?b.name+' is on tap '+b.tap:'Saved',false,S.undo)})};
+  d.close();takeAim(null);search();toast(isNew?b.name+' is on tap '+b.tap:'Saved',false,S.undo);
+  const mine=S.beers.find(x=>x.tap===b.tap);if(mine&&!mine.logo&&mine.maker)api('fill',{id:mine.id}).then(take,()=>{})})};
  if(!d.open){d.showModal();history.pushState({sheet:1},'')}
  d.scrollTop=0;document.activeElement&&document.activeElement.blur();
  if(isNew&&!manual&&!b.logo&&b.maker)loadLogos();
