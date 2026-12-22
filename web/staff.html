@@ -48,6 +48,15 @@
   <p id="keystate"></p>
   <label class="field">Catalog.beer key<input id="key" autocomplete="off" spellcheck="false" placeholder="Paste the key here"></label>
   <button id="savekey">Check and save the key</button>
+  <h2>Add many beers at once</h2>
+  <p>Paste one beer on each line, like this:<br><b>Beer | Brewery | Style | ABV</b></p>
+  <label class="field">Beers<textarea id="bulk" rows="6" spellcheck="false"></textarea></label>
+  <button id="savebulk">Remember these beers</button>
+  <p id="bulknote" role="status"></p>
+  <h2>Web lookup</h2>
+  <p id="webstate"></p>
+  <label class="field">Claude API key<input id="webkey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the key here"></label>
+  <button id="saveweb">Check and save the key</button>
   <h2>Taps</h2>
   <label class="field">Your taps, in order<input id="taplist" autocomplete="off" spellcheck="false"></label>
   <button id="savetaps">Save the taps</button>
@@ -55,7 +64,7 @@
   <p>Changing it signs everyone out, and the old sign stops working.</p>
   <label class="field" id="pinbox">New PIN<input id="newpin" type="tel" inputmode="numeric" autocomplete="off" maxlength="12"></label>
   <button id="savepin">Change the PIN</button>
-  <p class="fine">Beer details come from <a href="https://catalog.beer" rel="noreferrer">Catalog.beer</a> (CC BY 4.0). Brewery list from Open Brewery DB.</p>
+  <p class="fine">Beer details come from <a href="https://catalog.beer" rel="noreferrer">Catalog.beer</a> (CC BY 4.0), the California ABC Product Data Project by Matthew T. Cole, and the Kansas Department of Revenue. Brewery list from Open Brewery DB.</p>
  </main>
 
  <nav aria-label="Pages"><button data-page="beers">Beers</button><button data-page="look">Look</button><button data-page="setup">Setup</button></nav>

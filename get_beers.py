@@ -52,7 +52,7 @@ Three Floyds|Hoppin Frog|Clown Shoes|Evil Twin|Omission|Athletic|Best Day|Pabst|
 Modelo|Grupo Modelo|Corona|Pacifico|Tecate|Dos Equis|Cuauhtemoc Moctezuma|Heineken|Stella Artois|Guinness|Smithwicks|
 Asahi|Sapporo|Kirin|Orion|Hitachino|Kiuchi|Kawaba|Echigo|Coedo|Tsingtao|Singha|Chang|Boon Rawd|Hite|Cass|
 Weihenstephan|Bayerische Staatsbrauerei Weihenstephan|Weihenstephaner|Ayinger|Privatbrauerei Aying|Paulaner|Hofbrau|
-Hofbrau Munchen|Staatliches Hofbrauhaus Munchen|Spaten|Franziskaner|Spaten Franziskaner|Lowenbrau|Augustiner|
+Hofbrau Munchen|Staatliches Hofbrauhaus Munchen|Hofbrauhaus|Spaten|Franziskaner|Spaten Franziskaner|Lowenbrau|Augustiner|
 Hacker-Pschorr|Erdinger|Schneider Weisse|Aecht Schlenkerla|Bitburger|Warsteiner|Beck's|Krombacher|Radeberger|Reissdorf|
 Gaffel|Kostritzer|Rothaus|Tucher|Stiegl|Pilsner Urquell|Plzensky Prazdroj|Budvar|Chimay|Duvel|Duvel Moortgat|Delirium|Huyghe|
 Saint Bernardus|St Bernardus|Rochefort|Orval|Westmalle|La Trappe|Leffe|Abbaye de Leffe|Hoegaarden|Lindemans|Rodenbach|

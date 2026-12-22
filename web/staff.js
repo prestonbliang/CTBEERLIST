@@ -64,28 +64,32 @@ function takeAim(next){
 /* ---------- search ---------- */
 function hit(b,known){
  const h=btn('','hit',()=>b.on&&!aim?openSheet(S.beers.find(x=>x.id===b.id)||b):openSheet(b,true)),x=el('span','txt');
- if(known)h.append(pic(b));
- x.append(el('b','',b.name),el('span','',b.maker));if(stats(b))x.append(el('span','',stats(b)));
+ if(known||b.logo)h.append(pic(b));
+ x.append(el('b','',b.name),el('span','',b.maker));if(stats(b)||!known)x.append(el('span','',stats(b)+(b.abv?'':(stats(b)?', ':'')+'ABV not on file')));
  if(b.on)x.append(el('span','','On tap '+b.tap+' now'));
+ if(b.source)x.append(el('span','','From '+b.source));
  h.append(x);return h}
 function search(online){
  clearTimeout(searchTimer);
  const q=$('q').value.trim(),mine=++searchNo,box=$('results');
  if(!q){box.textContent='';box.hidden=!aim;$('taps').hidden=!!aim;if(aim)box.append(el('p','tell','Start typing and pick the beer from the list.'));return}
  $('taps').hidden=true;box.hidden=false;
- const run=async on=>{
-  if(on){box.textContent='';box.append(el('p','tell','Searching online. This can take a while.'))}
-  let r;try{r=await api('search',{q,online:on})}catch(e){if(mine===searchNo){box.textContent='';box.append(el('p','bad',e.message))}return}
+ const run=async(on,web)=>{
+  if(on||web){box.textContent='';box.append(el('p','tell',web?'Looking on the web. This takes 10 to 30 seconds.':'Searching online. This can take a while.'))}
+  let r;try{r=await api('search',{q,online:on,web})}catch(e){if(mine===searchNo){box.textContent='';box.append(el('p','bad',e.message))}return}
   if(mine!==searchNo)return;
   box.textContent='';
   if(r.past.length){box.append(el('p','group',"Beers you've had"));r.past.forEach(b=>box.append(hit(b,true)))}
-  if(r.found.length){if(r.past.length)box.append(el('p','group','More beers'));r.found.forEach(b=>box.append(hit(b)))}
+  if(r.found.length){if(web)box.append(el('p','group','Found on the web. Check it before it goes up.'));else if(r.past.length)box.append(el('p','group','More beers'));r.found.forEach(b=>box.append(hit(b)))}
   if(r.note)box.append(el('p','bad',r.note));
   else if(!r.past.length&&!r.found.length)box.append(el('p','tell','No match for "'+q+'". Check the spelling, or add the brewery name.'));
   const more=el('div','stack');
-  if(!on&&S.lookup&&q.length>2)more.append(btn('Not here? Search online (slower)','',()=>{searchNo++;search(true)}));
-  more.append(btn("Can't find it? Type it in",'',()=>openSheet({name:q},true,true)));box.append(more)};
- if(online)run(true);else searchTimer=setTimeout(()=>run(false),200)}
+  if(!web&&S.web&&q.length>2)more.append(btn('Not here? Look it up on the web',!r.past.length&&!r.found.length?'go':'',()=>{searchNo++;search('web')}));
+  else if(!on&&!web&&S.lookup&&q.length>2)more.append(btn('Not here? Search online (slower)','',()=>{searchNo++;search(true)}));
+  const start=r.start||{name:q,maker:''},exact=r.found.concat(r.past).some(b=>b.name.toLowerCase()===start.name.toLowerCase());
+  const add=btn(exact||!start.maker?"Can't find it? Type it in":'Add "'+start.name+'" by '+start.maker,!r.past.length&&!r.found.length&&(web||!S.web)?'go':'',()=>openSheet({name:start.name,maker:start.maker},true,true));more.append(add);
+  if(start.maker&&!exact)more.append(btn('Type it in myself','',()=>openSheet({name:q},true,true)));box.append(more)};
+ if(online==='web')run(false,true);else if(online)run(true);else searchTimer=setTimeout(()=>run(false),200)}
 
 /* ---------- one beer ---------- */
 function openSheet(source,isNew,manual){
@@ -109,14 +113,33 @@ function openSheet(source,isNew,manual){
  const sets=new Map();S.beers.forEach(x=>{const k=JSON.stringify(x.prices);if(priced(x)&&x.id!==b.id)sets.set(k,(sets.get(k)||0)+1)});
  if(sets.size){const c=el('div','chips');[...sets].sort((a,z)=>z[1]-a[1]).slice(0,4).forEach(([k])=>{const set=JSON.parse(k);c.append(btn(priced({prices:set}),'',()=>S.pours.forEach(p=>{b.prices[p.id]=boxes[p.id].value=set[p.id]||''})))});money.append(el('p','group','Or use the same prices as another beer'),c)}
 
- const more=el('details');more.append(el('summary','',manual?'Beer details':'Change details, rating or logo'));more.open=!!manual;
+ const more=el('details');more.append(el('summary','',manual?'Beer details':'Change details, rating or logo'));const lost=isNew&&!manual&&!b.abv;more.open=!!manual||lost;
  const field=(key,label,opts)=>{const l=el('label','field',label),i=el('input');Object.assign(i,{autocomplete:'off',value:b[key]||''},opts);i.oninput=()=>{b[key]=i.value;if(key==='style'||key==='name')b.color='';show()};l.append(i);return l};
+ if(lost)more.append(el('p','tell',"This beer's ABV isn't on file. Copy it from the keg or can, or tap Google below. You only do this once per beer."));
  more.append(field('name','Beer',{maxLength:80}));
  const mk=field('maker','Brewery',{maxLength:80}),mi=mk.querySelector('input'),sug=el('div','suggest');let mt=0;
- mi.addEventListener('input',()=>{b.site='';clearTimeout(mt);mt=setTimeout(async()=>{
-  let r;try{r=await api('breweries',{q:mi.value})}catch(e){return}sug.textContent='';
-  r.breweries.slice(0,4).forEach(x=>sug.append(btn(x.name+(x.where?' ('+x.where+')':''),'',()=>{b.maker=mi.value=x.name;b.site=x.site;sug.textContent='';show();if(!b.logo)loadLogos()})))},250)});
- more.append(mk,sug,field('style','Type of beer',{maxLength:60,placeholder:'Example: Hazy IPA'}));
+ const spot=el('div','spot'),first=b.logo;let auto='',look=0,lt=0;spot.setAttribute('aria-live','polite');spot.hidden=true;
+ /* Typing the brewery finds its logo. A logo someone chose themselves is never replaced. */
+ const spotted=(text,id)=>{spot.hidden=!text;spot.textContent='';if(id)spot.append(pic({logo:id}));if(text)spot.append(el('span','',text))};
+ async function matchLogo(){
+  const name=mi.value.trim(),turn=++look;clearTimeout(lt);
+  if(picked||name.length<3){spotted('');return}
+  spotted('Looking for the logo');let r;
+  try{r=await api('logos',{maker:name,site:b.site,quick:true})}catch(e){if(turn===look)spotted('');return}
+  if(turn!==look||picked)return;
+  if(r.best){b.logo=auto=r.best;pics=[...new Set([...r.logos,...(first&&first!=='none'?[first]:[])])];spotted("Found their logo. To change it, see Logo below.",r.best)}
+  else{if(b.logo===auto)b.logo=first||'';pics=r.logos;spotted(r.logos.length?'Pick their logo below.':'No logo found. You can add a photo below.')}
+  show();drawLogos()}
+ mi.addEventListener('input',()=>{b.site='';look++;clearTimeout(mt);clearTimeout(lt);
+  if(auto&&b.logo===auto){b.logo=auto='';show()}spotted('');
+  lt=setTimeout(matchLogo,900);
+  mt=setTimeout(async()=>{const q=mi.value;let r;try{r=await api('breweries',{q})}catch(e){return}if(q!==mi.value)return;sug.textContent='';
+  r.breweries.slice(0,4).forEach(x=>sug.append(btn(x.name+(x.where?' ('+x.where+')':''),'',()=>{b.maker=mi.value=x.name;b.site=x.site;sug.textContent='';show();matchLogo()})))},250)});
+ /* Opens a normal web search, so staff can read off the style and ABV for free. */
+ const web=el('a','button','Find its style and ABV on Google');web.target='_blank';web.rel='noreferrer';
+ const aimWeb=()=>{web.href='https://www.google.com/search?q='+encodeURIComponent([b.maker,b.name,'beer style ABV'].filter(Boolean).join(' '))};
+ more.addEventListener('input',aimWeb);web.addEventListener('pointerdown',aimWeb);aimWeb();
+ more.append(mk,spot,sug,web,field('style','Type of beer',{maxLength:60,placeholder:'Example: Hazy IPA'}));
  const three=el('div','pair');three.append(field('abv','ABV %',{inputMode:'decimal'}),field('rating','Rating out of 5',{inputMode:'decimal',placeholder:'Optional'}));more.append(three,field('ibu','IBU (bitterness)',{inputMode:'numeric',placeholder:'Optional'}));
 
  more.append(el('p','group','Logo'));const row=el('div','logos'),said=el('p','tell');more.append(row,said);
@@ -126,7 +149,7 @@ function openSheet(source,isNew,manual){
  async function loadLogos(){said.textContent='Looking for logos on the brewery website';
   try{const r=await api('logos',{maker:b.maker,site:b.site});pics=r.logos;if(!b.logo&&!picked&&r.best)b.logo=r.best;said.textContent=r.logos.length?'':'No logo found. You can add a photo.'}catch(e){said.textContent=''}
   show();drawLogos()}
- more.append(uploader('Use a photo',600,true,id=>{b.logo=id;picked=true;pics=[id,...(pics||[])];show();drawLogos()}));drawLogos();
+ more.append(uploader('Use a photo',600,true,id=>{b.logo=id;picked=true;spotted('');pics=[id,...(pics||[])];show();drawLogos()}));drawLogos();
  more.addEventListener('toggle',()=>{if(more.open&&!pics&&b.maker)loadLogos()});
 
  const where=el('fieldset');where.append(el('legend','','Which tap?'));const keys=el('div','keys');
@@ -144,8 +167,8 @@ function openSheet(source,isNew,manual){
   const mine=S.beers.find(x=>x.tap===b.tap);if(mine&&!mine.logo&&mine.maker)api('fill',{id:mine.id}).then(take,()=>{})})};
  if(!d.open){d.showModal();history.pushState({sheet:1},'')}
  d.scrollTop=0;document.activeElement&&document.activeElement.blur();
- if(isNew&&!manual&&!b.logo&&b.maker)loadLogos();
- if(manual)more.querySelectorAll('input')[b.name?1:0].focus({preventScroll:true})}
+ if(isNew&&!b.logo&&b.maker)manual?matchLogo():loadLogos();
+ if(manual)more.querySelectorAll('input')[!b.name?0:!b.maker?1:2].focus({preventScroll:true})}
 /* The phone's back button closes the sheet instead of leaving the page. */
 $('sheet').addEventListener('close',()=>{if(history.state&&history.state.sheet)history.back()});
 window.addEventListener('popstate',()=>{if($('sheet').open)$('sheet').close()});
@@ -205,9 +228,13 @@ function openSetup(){
  $('keystate').textContent=(S.builtin?'The built-in beer list is on, so searches are instant. ':'The built-in beer list hasn\'t been added yet. ')+(S.lookup?'Online search is on too, for beers that aren\'t on it.':'Online search is off. It needs a Catalog.beer key.');
  $('signhow').textContent=S.hosted?'Scan with your phone camera.':'Join the restaurant Wi-Fi, then scan with your phone camera.';
  $('pinbox').hidden=S.hosted;$('savepin').textContent=S.hosted?'Make a new code':'Change the PIN';$('pinhead').textContent=S.hosted?'Staff code':'PIN';
+ $('webstate').textContent=S.web?'Web lookup is on.':'Off. Turn it on to find new releases that aren\'t in the beer list. It costs about 2 cents each time someone uses it.';
  $('taplist').value=tapText()}
 $('print').onclick=()=>window.print();
 $('savekey').onclick=e=>busy(e.target,async()=>{const key=$('key').value.trim();if(!key)throw new Error('Paste the key first.');take(await api('setup',{key}));$('key').value='';openSetup();toast('Beer lookup is on')});
+$('saveweb').onclick=e=>busy(e.target,async()=>{const key=$('webkey').value.trim();if(!key)throw new Error('Paste the key first.');take(await api('setup',{web_key:key}));$('webkey').value='';openSetup();toast('Web lookup is on')});
+$('savebulk').onclick=e=>busy(e.target,async()=>{const r=await api('import',{text:$('bulk').value});take(r);$('bulk').value='';
+ $('bulknote').textContent=r.added+(r.added===1?' beer':' beers')+' remembered. Staff can find '+(r.added===1?'it':'them')+' by typing the name.'+(r.bad.length?' Skipped: '+r.bad.join('; '):'')});
 $('savetaps').onclick=e=>busy(e.target,async()=>{take(await api('setup',{taps:$('taplist').value}));openSetup();toast('Taps saved')});
 $('savepin').onclick=e=>busy(e.target,async()=>{const r=await api('setup',{pin:$('newpin').value.trim()});pin=r.pin;memory.set(pin);$('newpin').value='';openSetup();toast('Changed. Print a new sign.')});
 

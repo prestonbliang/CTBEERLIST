@@ -52,7 +52,7 @@ Don't open this version to the internet or the guest network. Use option 1 for t
 
 ## Good to know
 
-- Search uses `beers.csv`, a list built into the app, so it's instant and uses no lookups. See below.
+- Search uses `beers.csv` and `more.csv`, lists built into the app, so it's instant and uses no lookups. See below.
 - Beers that aren't on that list can be searched online (slower), or typed in once. The app remembers them.
 - There are no ratings in the data, so type those in under *Change details, rating or logo*.
 - Logos come from the brewery's own website. If one is wrong or missing, pick another or add a photo.
@@ -67,6 +67,31 @@ Don't open this version to the internet or the guest network. Use option 1 for t
 - Run it again every month or two for new beers, or to carry on where it stopped.
 - To make sure a brewery is included: `python3 get_beers.py "Some Brewery"`
 
+### More beers, from official lists (free)
+
+`python3 more_beers.py` adds beers Catalog.beer is missing. It opens two pages; save one file from each, then press Enter:
+
+- **California:** every beer on the state's price list, cleaned up monthly by Matthew T. Cole (Cal Poly). Names and breweries, no ABV.
+- **Kansas:** every beer registered there, with its exact ABV.
+
+It writes `more.csv`. Commit and push it. Run it again every month for new releases. When no list has an ABV the app says "ABV not on file" and staff copy it from the keg once. It never guesses.
+
+The California files are shared "for research, teaching, and other public-interest uses". Before relying on them for the business, email the author through that page. The records underneath are the state's own: https://priceposting.abc.ca.gov/publicPricePosts
+
+## Beers that aren't on the list (free)
+
+- **One beer:** search for it with the brewery's name and press *Add "..." by ...*. The brewery and logo fill in, and a button opens Google so staff can read off the style and ABV. The app remembers it from then on.
+- **Many beers:** paste them into **Setup > Add many beers at once**, one per line: `Beer | Brewery | Style | ABV`.
+
+## Web lookup for new releases (optional)
+
+No beer database has every new release. With a Claude API key, staff can press *Look it up on the web* when a beer isn't listed. It reads the brewery's site and shops, shows where the details came from, and staff confirm before it goes up.
+
+1. At https://console.anthropic.com, create an account, buy the minimum $5 of credit, and leave automatic reload off.
+2. Create an API key and paste it into **Setup > Web lookup**. Never put it in GitHub.
+
+Each lookup costs roughly 2 to 4 cents, and only when someone presses the button. Without a key, staff type the style and ABV once and the app remembers the beer.
+
 ## Credits
 
-Beer details: Catalog.beer, CC BY 4.0. Brewery list: Open Brewery DB, MIT. Fonts: Anton, Barlow Condensed, Kalam and Zilla Slab, SIL Open Font License. QR code: qrcode-generator by Kazuhiko Arase, MIT. License texts are in `licenses`. Beer and brewery names and logos belong to their owners.
+Beer details: Catalog.beer, CC BY 4.0; Cole, Matthew T., California ABC Product Data Project (cleaned California Department of Alcoholic Beverage Control price postings); Kansas Department of Revenue active brands. Brewery list: Open Brewery DB, MIT. Fonts: Anton, Barlow Condensed, Kalam and Zilla Slab, SIL Open Font License. QR code: qrcode-generator by Kazuhiko Arase, MIT. License texts are in `licenses`. Beer and brewery names and logos belong to their owners.

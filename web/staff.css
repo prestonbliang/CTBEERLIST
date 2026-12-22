@@ -18,6 +18,8 @@ button.danger{color:var(--bad);border-color:var(--bad)}
 :focus-visible{outline:3px solid #d9822b;outline-offset:2px}
 .field{display:block;color:var(--soft);font-size:16px;margin-bottom:12px}
 input{display:block;width:100%;min-height:52px;padding:10px 12px;margin-top:4px;border:2px solid var(--edge);border-radius:10px;background:#fff;font-size:18px;color:var(--ink)}
+textarea{display:block;width:100%;padding:10px 12px;margin-top:4px;border:2px solid var(--edge);border-radius:10px;background:#fff;font:16px/1.4 inherit;font-family:inherit;color:var(--ink)}
+a.button{display:flex;align-items:center;justify-content:center;min-height:52px;padding:10px 18px;margin-bottom:12px;border:2px solid var(--edge);border-radius:10px;background:var(--card);color:var(--ink);font-weight:600;text-decoration:none;text-align:center}
 input::placeholder{color:#74897f}
 input[type=color]{padding:4px}
 .bad{color:var(--bad);font-weight:600}
@@ -106,3 +108,4 @@ nav button[aria-current=page]{color:var(--ink);border-top-color:var(--act)}
 #toast.wrong{background:var(--bad)}
 #toast button{background:none;border-color:#fff;color:#fff;min-height:44px}
 @media print{body *{visibility:hidden}#sign,#sign *{visibility:visible}#sign{position:absolute;top:0;left:0;right:0;border:0;padding-top:20mm}#sign svg{width:100mm;height:100mm}.signhead{font-size:32pt}#sign p{font-size:18pt}.signhead{font-size:32pt!important}nav,#toast{display:none!important}}
+.spot{display:flex;align-items:center;gap:12px;margin:-4px 0 12px;font-size:16px;color:var(--soft)}
