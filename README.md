@@ -52,12 +52,20 @@ Don't open this version to the internet or the guest network. Use option 1 for t
 
 ## Good to know
 
-- Lookups: Catalog.beer allows 1,000 free a month. Repeat searches are saved and don't count again.
-- Lookup finds the beer name, brewery, style, ABV and IBU. It has no ratings, so type those in under *Change details, rating or logo*.
+- Search uses `beers.csv`, a list built into the app, so it's instant and uses no lookups. See below.
+- Beers that aren't on that list can be searched online (slower), or typed in once. The app remembers them.
+- There are no ratings in the data, so type those in under *Change details, rating or logo*.
 - Logos come from the brewery's own website. If one is wrong or missing, pick another or add a photo.
 - To back up, copy the `data` folder. It holds the list, pictures, PIN and lookup key, so keep it private.
 - Container sizes are set near the top of `server.py`, in `POURS`.
 - The TV page is public when hosted online, like a menu. Only someone with the code or the sign can change it.
+
+## The built-in beer list
+
+`python3 get_beers.py` downloads whole breweries from Catalog.beer into `beers.csv`: San Diego first, then well-known and California breweries. Each brewery takes one of the 1,000 free monthly requests, and it stops before they run out. Then commit and push `beers.csv`.
+
+- Run it again every month or two for new beers, or to carry on where it stopped.
+- To make sure a brewery is included: `python3 get_beers.py "Some Brewery"`
 
 ## Credits
 

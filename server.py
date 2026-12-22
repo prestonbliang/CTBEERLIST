@@ -17,6 +17,7 @@ import base64
 import concurrent.futures
 import copy
 import csv
+import difflib
 import hashlib
 import hmac
 import html.parser
@@ -93,6 +94,17 @@ def number_text(value, top, places=2):
         return ""
     amount = float(found.group().replace(",", "."))
     return "%g" % round(amount, places) if 0 < amount <= top else ""
+
+
+def tidy_style(style):
+    """Shorten catalog styles for the TV: 'IPA - New England / Hazy' -> 'New England / Hazy IPA'."""
+    style = re.sub(r"-Style\b", "", " ".join(str(style or "").split()))
+    style = re.sub(r"\bIndia Pale Ale\b", "IPA", style, flags=re.I)
+    parts = re.fullmatch(r"([^:]+?)(?::| [-\u2013])\s+(.+)", style)
+    if parts:
+        base, kind = parts.groups()
+        style = kind if base.lower() in kind.lower() else kind + " " + base
+    return style[:60]
 
 
 def price_text(value):
@@ -267,10 +279,10 @@ OPENER = make_opener()
 NET_ERRORS = (OSError, http.client.HTTPException, ValueError)
 
 
-def download(url, limit, headers=None):
+def download(url, limit, headers=None, wait=8):
     request = urllib.request.Request(url, headers={"User-Agent": AGENT, **(headers or {})})
-    deadline = time.monotonic() + 15
-    with OPENER.open(request, timeout=8) as reply:
+    deadline = time.monotonic() + wait * 2
+    with OPENER.open(request, timeout=wait) as reply:
         parts, size = [], 0
         while True:
             part = reply.read(65536)
@@ -501,12 +513,7 @@ class App:
             self.store = Store(folder)
         self.port = port
         self.site_locks, self.site_found, self.lock = {}, {}, threading.Lock()
-        self.breweries, self.by_maker = [], {}
-        with open(os.path.join(HERE, "breweries.csv"), encoding="utf-8", newline="") as handle:
-            for row in csv.DictReader(handle):
-                row["find"] = plain(row["name"])
-                self.breweries.append(row)
-                self.by_maker.setdefault(maker_key(row["name"]), set()).add(row["website"])
+        self._breweries, self._beers = None, None  # read from disk the first time someone searches
         self.files, stamp = {}, hashlib.sha256()
         for root, _dirs, names in os.walk(WEB):
             for name in sorted(names):
@@ -516,6 +523,36 @@ class App:
                 self.files[os.path.relpath(path, WEB).replace(os.sep, "/")] = data
                 stamp.update(name.encode() + data)
         self.page = stamp.hexdigest()[:12]
+
+    @property
+    def breweries(self):
+        with self.lock:
+            if self._breweries is None:
+                rows, by_maker = [], {}
+                with open(os.path.join(HERE, "breweries.csv"), encoding="utf-8", newline="") as handle:
+                    for row in csv.DictReader(handle):
+                        row["find"] = plain(row["name"])
+                        rows.append(row)
+                        by_maker.setdefault(maker_key(row["name"]), set()).add(row["website"])
+                self._breweries = (rows, by_maker)
+            return self._breweries
+
+    @property
+    def beers(self):
+        """The built-in beer list made by get_beers.py: (name, everything, row), ready to search."""
+        with self.lock:
+            if self._beers is None:
+                rows, path = [], os.path.join(HERE, "beers.csv")
+                if os.path.exists(path):
+                    makers = {}
+                    with open(path, encoding="utf-8", newline="") as handle:
+                        for name, maker, style, abv in list(csv.reader(handle))[1:]:
+                            if maker not in makers:
+                                makers[maker] = plain(maker)
+                            find = " " + plain(name)
+                            rows.append((find, find + " " + makers[maker], (name, maker, style, abv)))
+                self._beers = rows
+            return self._beers
 
     # -- what the pages read
 
@@ -536,7 +573,7 @@ class App:
             sites = {b["id"]: b.get("site", "") for b in self.store.data["beers"]}
             for beer in out["beers"]:
                 beer["site"] = sites[beer["id"]]
-            out.update(hosted=HOSTED, taps=self.store.data["taps"], lookup=bool(self.store.data["key"]), address=self.addresses(),
+            out.update(builtin=os.path.exists(os.path.join(HERE, "beers.csv")), hosted=HOSTED, taps=self.store.data["taps"], lookup=bool(self.store.data["key"]), address=self.addresses(),
                        undo=self.store.data.get("undo"),
                        themes={k: {"name": v[0], "ground": v[1], "ink": v[3], "accent": v[5]}
                                for k, v in THEMES.items()})
@@ -561,15 +598,47 @@ class App:
                 seen.add(key)
                 past.append({**beer, "on": beer in data["beers"]})
         note, found = "", []
-        if not data["key"]:
-            note = "nokey"
-        elif len(query) >= 3 and body.get("online"):
-            try:
-                found = self.catalog(" ".join(words), data["key"])
-            except Problem as err:
-                note = str(err)
+        if body.get("online"):
+            if not data["key"]:
+                note = "Online search needs a Catalog.beer key. Add it on the Setup page."
+            else:
+                try:
+                    found = self.catalog(" ".join(words), data["key"])
+                except Problem as err:
+                    note = str(err)
+        else:
+            found = self.search_builtin(words) or self.search_builtin(self.respell(words))
         found = [b for b in found if (plain(b["name"]), maker_key(b["maker"])) not in seen]
         return {"past": past[:5], "found": found[:12], "note": note}
+
+    def search_builtin(self, words):
+        if not words:
+            return []
+        starts, whole, hits = [" " + w for w in words], " " + " ".join(words), []
+        for name, everything, row in self.beers:
+            if all(s in everything for s in starts):
+                # Best first: the exact name, names that begin with it, words in the name, then the brewery.
+                rank = (0 if name == whole else 1 if name.startswith(whole) else
+                        2 if all(s in name for s in starts) else 3)
+                hits.append((rank, len(name), row))
+        hits.sort(key=lambda h: h[:2])
+        return [{"name": n, "maker": m, "style": s, "abv": a, "ibu": "", "site": self.site_for(m),
+                 "from": "catalog"} for _r, _l, (n, m, s, a) in hits[:15]]
+
+    def respell(self, words):
+        """Swap each unknown word for the closest one on the list, so small typos still find the beer."""
+        fixed = []
+        for word in words:
+            if any(" " + word in everything for _n, everything, _r in self.beers):
+                fixed.append(word)
+                continue
+            near = {w for _n, everything, _r in self.beers for w in everything.split()
+                    if w[0] == word[0] and abs(len(w) - len(word)) <= 2}
+            best = difflib.get_close_matches(word, near, 1, .72) if len(word) > 3 else []
+            if not best:
+                return []
+            fixed.append(best[0])
+        return fixed if fixed != words else []
 
     def catalog(self, query, key):
         saved = self.store.find_lookup(query)
@@ -580,45 +649,60 @@ class App:
         return found
 
     def ask_catalog(self, query, key):
-        url = CATALOG + "/beer/search?" + urllib.parse.urlencode({"q": query, "count": 15})
-        login = base64.b64encode((key + ":").encode()).decode()
-        try:
-            raw, _ = download(url, MAX_PAGE, {"Accept": "application/json",
-                                              "Authorization": "Basic " + login})
-            rows = json.loads(raw)["data"]
-        except urllib.error.HTTPError as err:
-            if err.code in (401, 403):
-                raise Problem("The beer lookup key isn't working. Check it on the Setup page.")
-            if err.code == 402:
-                raise Problem("This month's free beer lookups are used up. Type the beer in yourself.")
-            if err.code == 404:
-                return []
-            raise Problem("Beer lookup isn't answering right now. Type the beer in yourself.")
-        except NET_ERRORS + (KeyError, TypeError):
-            raise Problem("Can't reach beer lookup. Check the internet, or type the beer in yourself.")
+        rows = self.call_catalog("/beer/search?" + urllib.parse.urlencode({"q": query, "count": 15}),
+                                 key).get("data")
         out = []
         for row in rows if isinstance(rows, list) else []:
             brewer = row.get("brewer") or {}
             name = text(row.get("name"), 80)
             if name:
                 out.append({"name": name, "maker": text(brewer.get("name"), 80),
-                            "style": text(row.get("style"), 60), "abv": number_text(row.get("abv"), 70),
+                            "style": tidy_style(row.get("style")), "abv": number_text(row.get("abv"), 70),
                             "ibu": number_text(row.get("ibu"), 1000),
                             "site": clean_site(brewer.get("url")), "from": "catalog"})
         return out
+
+    def call_catalog(self, path, key):
+        login = base64.b64encode((key + ":").encode()).decode()
+        try:
+            raw, _ = download(CATALOG + path, MAX_PAGE, {"Accept": "application/json",
+                                                         "Authorization": "Basic " + login}, wait=20)
+            reply = json.loads(raw)
+            if not isinstance(reply, dict):
+                raise ValueError("unexpected reply")
+            return reply
+        except urllib.error.HTTPError as err:
+            if err.code == 404:
+                return {}
+            try:
+                said = text(json.loads(err.read(5000)).get("error_msg"), 200)
+            except NET_ERRORS + (AttributeError, Problem):
+                said = ""
+            print("Catalog.beer error %s: %s" % (err.code, said), flush=True)
+            if err.code in (401, 403):
+                raise Problem("Catalog.beer didn't accept the key. Confirm your email with them, then copy "
+                              "the key again from catalog.beer/account. (%s %s)" % (err.code, said))
+            if err.code == 402:
+                raise Problem("This month's free beer lookups are used up. Type the beer in yourself.")
+            raise Problem("Catalog.beer had a problem (%s %s). Try again, or type the beer in yourself."
+                          % (err.code, said))
+        except NET_ERRORS as err:
+            print("Catalog.beer unreachable: %r" % err, flush=True)
+            raise Problem("Catalog.beer isn't answering (%s). Try again, or type the beer in yourself."
+                          % type(err).__name__)
 
     def find_breweries(self, body):
         query = plain(text(body.get("q"), 80))
         if len(query) < 2:
             return {"breweries": []}
-        hits = [b for b in self.breweries if query in b["find"]]
+        hits = [b for b in self.breweries[0] if query in b["find"]]
         hits.sort(key=lambda b: (not b["find"].startswith(query), len(b["find"])))
         return {"breweries": [{"name": b["name"], "where": ", ".join(filter(None, (b["city"], b["state"]))),
                                "site": b["website"]} for b in hits[:6]]}
 
     def site_for(self, maker):
         """The brewery's website, only when the name points to exactly one."""
-        sites = self.by_maker.get(maker_key(maker), set())
+        sites = self.breweries[1].get(maker_key(maker), set())
         return next(iter(sites)) if len({host_of(s) for s in sites}) == 1 else ""
 
     # -- logos
@@ -797,7 +881,10 @@ class App:
         if "key" in body:
             key = text(body["key"], 200)
             if key:
-                self.ask_catalog("pale ale", key)  # raises a readable Problem if the key is bad
+                # Pasted keys often bring quotes or stray characters along with them.
+                found = re.search(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", key, re.I)
+                key = found.group() if found else key
+                self.call_catalog("/usage/my-usage", key)  # free to call; explains itself if the key is bad
             self.store.change(lambda data: data.update(key=key))
         if "taps" in body:
             taps = read_taps(body["taps"])

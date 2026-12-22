@@ -21,7 +21,7 @@ async function api(name,body,raw){
 function toast(text,wrong,undo){
  const t=$('toast');clearTimeout(toastTimer);t.textContent='';t.append(el('span','',text));
  if(undo)t.append(btn('Undo','',async()=>{t.className='';try{take(await api('undo',{undo}));toast('Put back')}catch(e){toast(e.message,true)}}));
- t.className='on'+(wrong?' wrong':'');toastTimer=setTimeout(()=>t.className='',undo?9000:5000)}
+ t.className='on'+(wrong?' wrong':'');toastTimer=setTimeout(()=>t.className='',undo?9000:wrong?15000:5000)}
 async function busy(button,work){button.disabled=true;try{await work()}catch(e){toast(e.message,true)}finally{button.disabled=false}}
 function signOut(why){memory.set('');pin='';if($('sheet').open)$('sheet').close();$('app').hidden=true;$('gate').hidden=false;$('pinnote').textContent=why||''}
 async function signIn(value){pin=value;take(await api('login'));memory.set(pin);$('gate').hidden=true;$('app').hidden=false;$('pinnote').textContent='';go('beers')}
@@ -59,7 +59,7 @@ function takeAim(next){
  if(aim)$('aimtext').textContent=aim.old?'Tap '+aim.tap+': swapping out '+aim.old.name:'Adding to tap '+aim.tap;
  $('qlabel').textContent=aim?"What's the new beer?":'Type a beer name';
  $('taps').hidden=!!aim;$('results').hidden=!aim;
- if(aim){window.scrollTo(0,0);$('q').focus();search(true)}}
+ if(aim){window.scrollTo(0,0);$('q').focus();search()}}
 
 /* ---------- search ---------- */
 function hit(b,known){
@@ -74,21 +74,18 @@ function search(online){
  if(!q){box.textContent='';box.hidden=!aim;$('taps').hidden=!!aim;if(aim)box.append(el('p','tell','Start typing and pick the beer from the list.'));return}
  $('taps').hidden=true;box.hidden=false;
  const run=async on=>{
-  if(on&&q.length>2&&S.lookup&&!box.querySelector('.looking'))box.append(el('p','tell looking','Looking it up'));
+  if(on){box.textContent='';box.append(el('p','tell','Searching online. This can take a while.'))}
   let r;try{r=await api('search',{q,online:on})}catch(e){if(mine===searchNo){box.textContent='';box.append(el('p','bad',e.message))}return}
   if(mine!==searchNo)return;
   box.textContent='';
   if(r.past.length){box.append(el('p','group',"Beers you've had"));r.past.forEach(b=>box.append(hit(b,true)))}
   if(r.found.length){if(r.past.length)box.append(el('p','group','More beers'));r.found.forEach(b=>box.append(hit(b)))}
-  const waiting=!on&&S.lookup&&q.length>2;
-  if(waiting)box.append(el('p','tell looking','Looking it up'));
-  else{
-   if(r.note==='nokey')box.append(el('p','tell','Automatic lookup is off until a key is added on the Setup page.'));
-   else if(r.note)box.append(el('p','bad',r.note));
-   else if(on&&!r.past.length&&!r.found.length)box.append(el('p','tell','No match for "'+q+'". Check the spelling, or add the brewery name.'))}
-  box.append(btn("Can't find it? Type it in",'',()=>openSheet({name:q},true,true)))};
- /* Your own beers show at once. The online lookup waits for a pause in typing. */
- if(online)run(true);else{run(false);searchTimer=setTimeout(()=>run(true),700)}}
+  if(r.note)box.append(el('p','bad',r.note));
+  else if(!r.past.length&&!r.found.length)box.append(el('p','tell','No match for "'+q+'". Check the spelling, or add the brewery name.'));
+  const more=el('div','stack');
+  if(!on&&S.lookup&&q.length>2)more.append(btn('Not here? Search online (slower)','',()=>{searchNo++;search(true)}));
+  more.append(btn("Can't find it? Type it in",'',()=>openSheet({name:q},true,true)));box.append(more)};
+ if(online)run(true);else searchTimer=setTimeout(()=>run(false),200)}
 
 /* ---------- one beer ---------- */
 function openSheet(source,isNew,manual){
@@ -205,7 +202,7 @@ function openSetup(){
  const base=/^(localhost|127\.|\[)/.test(location.hostname)?S.address:location.origin;
  $('tvaddress').textContent=base+'/';
  const q=qrcode(0,'M');q.addData(base+'/staff#'+pin);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:4,margin:8,scalable:true});
- $('keystate').textContent=S.lookup?'Lookup is on. Paste a new key only if you need to change it.':'Lookup is off. Make a free account at catalog.beer, then paste your key here.';
+ $('keystate').textContent=(S.builtin?'The built-in beer list is on, so searches are instant. ':'The built-in beer list hasn\'t been added yet. ')+(S.lookup?'Online search is on too, for beers that aren\'t on it.':'Online search is off. It needs a Catalog.beer key.');
  $('signhow').textContent=S.hosted?'Scan with your phone camera.':'Join the restaurant Wi-Fi, then scan with your phone camera.';
  $('pinbox').hidden=S.hosted;$('savepin').textContent=S.hosted?'Make a new code':'Change the PIN';$('pinhead').textContent=S.hosted?'Staff code':'PIN';
  $('taplist').value=tapText()}
@@ -220,7 +217,7 @@ function go(page){['beers','look','setup'].forEach(p=>$(p).hidden=p!==page);
  window.scrollTo(0,0);if(page==='look')openLook();if(page==='setup')openSetup()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.page));
 $('aimstop').onclick=()=>takeAim(null);
-$('q').oninput=()=>search();$('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();search(true);$('q').blur()}};
+$('q').oninput=()=>search();$('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('q').blur()}};
 $('pinform').onsubmit=async e=>{e.preventDefault();try{await signIn($('pin').value.replace(/\D/g,''))}catch(err){$('pinnote').textContent=err.message}};
 setInterval(async()=>{if(!pin||!S||document.hidden||$('sheet').open||$('beers').hidden)return;
  try{const s=await api('state');if($('sheet').open)return;if(s.page!==S.page)return location.reload();const moved=s.rev!==S.rev;S=s;if(moved)drawTaps()}catch(e){}},6000);
