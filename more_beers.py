@@ -273,7 +273,7 @@ def column(heads, *wanted):
 
 def read(path, california, kansas, peek=False):
     """Sorts a file's rows into the right list. Returns which list it was, and how many rows."""
-    kind, count = "", 0
+    kind, count, seen = "", 0, []
     for rows in rows_of(path):
         spots, seen = None, []
         for row in rows:
@@ -393,7 +393,7 @@ def kind_of(path):
     """Which list a file is, going by its columns, whatever it's called."""
     try:
         return read(path, collections.Counter(), [], peek=True)[0]
-    except (Trouble, OSError, zipfile.BadZipFile, ET.ParseError, csv.Error, UnicodeError):
+    except Exception:
         return ""
 
 
@@ -434,7 +434,7 @@ Two pages are opening in your browser. Save one file from each:
 """, flush=True)
         for name, page in (("California", CALIFORNIA), ("Kansas", KANSAS)):
             if name in missing(found):
-                webbrowser.open(page)
+                print("  " + page, flush=True); webbrowser.open(page)
     while missing(found):
         if input("When they have finished downloading, press Enter (or type skip): ").strip().lower() == "skip":
             break
