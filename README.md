@@ -26,6 +26,8 @@ Nothing runs at the restaurant except the TV's web browser. These steps use Rend
 6. Print the sign and put it behind the bar. Scanning it signs staff in.
 7. Open the TV address in the TV's web browser, full screen. Turn off the sleep timer and screensaver.
 
+To use your own address, such as beers.commontheorysd.com: in Render, open the service's **Settings > Custom Domains**, add it, then create the DNS record Render shows you where the domain's DNS is managed (for a Wix domain, **Domains > Manage DNS Records**). Once it verifies, add an environment variable `TAPBOARD_URL` with `https://beers.commontheorysd.com`, so the QR sign uses it, and print the sign again.
+
 To use another host, it needs Python 3.8+, a disk that survives restarts, HTTPS and exactly one running copy. Set `TAPBOARD_URL` to the https address and `TAPBOARD_DATA` to a folder on that disk.
 
 If the restaurant's internet drops, a TV that is already showing the list keeps showing it. A TV that is restarted during an outage can't load the page until the internet is back.

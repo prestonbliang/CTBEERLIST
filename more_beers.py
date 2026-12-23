@@ -298,7 +298,7 @@ def column(heads, *wanted):
             return heads.index(want)
     for want in wanted:
         for i, head in enumerate(heads):
-            if head.startswith(want) and not re.search(r"(?:size|type|category|state|county|config\w*|id|code)$", head):
+            if head.startswith(want) and not re.search(r"(?:size|type|category|state|county|config\w*|id|code|number|no|num|permit|license|address\w*|zip|phone)$", head):
                 return i
     for want in wanted:
         for i, head in enumerate(heads):
@@ -314,7 +314,7 @@ def state_columns(heads):
     abv = column(heads, "alcohol", "abv", "alc")
     if brand is None or abv is None or (label is None and "brandlabel" not in heads[brand]):
         return None
-    return [brand, label, abv, column(heads, "supplier", "licensee", "importer", "brandowner"),
+    return [brand, label, abv, column(heads, "suppliername", "supplier", "licenseename", "licensee", "importer", "brandowner"),
             column(heads, "itemtype", "producttype", "beveragetype"), column(heads, "combo"), column(heads, "vap"),
             column(heads, "vintage"), column(heads, "appellation")]
 
@@ -371,6 +371,25 @@ SURE = re.compile(r"\b(?:ipa|ale|lager|pils|pilsner|pilsener|stout|porter|saison
 MIDDLEMAN = re.compile(r"distribut|wholesal|southern glazer|republic national|breakthru|logistic|wines?\b|spirits", re.I)
 
 
+def brewery_first(brand, label, makers):
+    """Some states write the brewery under Label, or run it into the beer's name. Returns (brewery, beer)."""
+    known = lambda name: plain(name) not in ("cider", "beer", "ale", "lager") and (
+        loose(name) in makers or bool(re.search(r"\b(?:brewing|brewery|breweries|brouwerij|brauerei|ciderworks)\b", name, re.I)))
+    rest, same = brand.split(), loose(label) if label else ""
+    if same and loose(brand) != same:  # "GREAT NOTION Serious Robot", "GREAT NOTION"
+        for cut in range(len(rest) - 1, 0, -1):
+            if loose(" ".join(rest[:cut])) == same:
+                return label, " ".join(rest[cut:])
+    if label and known(label) and not known(brand):
+        return label, brand
+    if not label or plain(label) == plain(brand):  # one name for both: look for a brewery at the start of it
+        for cut in range(min(len(rest) - 1, 6), 0, -1):
+            start = " ".join(rest[:cut])
+            if loose(start) in makers and (cut > 1 or BREWERY.search(brand)):
+                return start, " ".join(rest[cut:])
+    return brand, label
+
+
 def state_beers(rows, makers):
     """(brewery, beer, ABV), one line per beer, from registries that also list wine and spirits."""
     votes = collections.defaultdict(collections.Counter)
@@ -379,6 +398,7 @@ def state_beers(rows, makers):
         if not label and " - " in brand:  # "GREAT NOTION Serious Robot - GREAT NOTION"
             whole, brand = brand.rsplit(" - ", 1)
             label = whole[len(brand):].strip() if whole.lower().startswith(brand.lower()) else whole
+        brand, label = brewery_first(brand, label, makers)
         kind, whole = kind.lower(), brand + " " + label
         if "yes" in (combo.lower(), vap.lower()) or SKIP.search(whole):
             continue
@@ -392,14 +412,14 @@ def state_beers(rows, makers):
         supplier = re.sub(r"\s*\([\d-]+\)\s*$", "", supplier)
         if brewery:
             maker, name = brand, label or brand
-            if not label and BREWERY.search(brand):
+            if BREWERY.search(brand) and (not label or plain(label) == plain(brand)):
                 continue
-        elif MIDDLEMAN.search(supplier):
+        elif MIDDLEMAN.search(supplier) or not re.search(r"[A-Za-z]{2}", supplier or brand):
             continue  # a distributor's name isn't the brewery
         else:
             maker = supplier or brand
             name = label if plain(brand) in plain(label) else whole
-        if name.strip() and abv:
+        if abv and set(plain(name).split()) - {"brewing", "brewery", "company", "co", "beer", "llc", "inc", "the"}:
             votes[(maker, name)][abv] += 1
     return [(maker, name, found.most_common(1)[0][0]) for (maker, name), found in votes.items()]
 
