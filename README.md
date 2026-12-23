@@ -69,10 +69,13 @@ Don't open this version to the internet or the guest network. Use option 1 for t
 
 ### More beers, from official lists (free)
 
-`python3 more_beers.py` adds beers Catalog.beer is missing. It opens two pages; save one file from each, then press Enter:
+`python3 more_beers.py` adds beers Catalog.beer is missing. It opens three pages; save one file from each, then press Enter:
 
 - **California:** every beer on the state's price list, cleaned up monthly by Matthew T. Cole (Cal Poly). Names and breweries, no ABV.
-- **Kansas:** every beer registered there, with its exact ABV.
+- **Kansas and Colorado:** beers registered there, with their ABV.
+- Optional extras, same steps as Colorado: New York, Ohio, Illinois, Louisiana, Minnesota, New Mexico, Oklahoma, Kentucky, Arkansas, South Carolina and South Dakota, at `https://ny.productregistrationonline.com/activebrands` and so on. Put the export in Downloads and it's picked up.
+
+`python3 get_beers.py` then goes for the breweries on those lists whose beers still have no ABV. Run `more_beers.py` once more afterwards.
 
 It writes `more.csv`. Commit and push it. Run it again every month for new releases. When no list has an ABV the app says "ABV not on file" and staff copy it from the keg once. It never guesses.
 
@@ -94,4 +97,4 @@ Each lookup costs roughly 2 to 4 cents, and only when someone presses the button
 
 ## Credits
 
-Beer details: Catalog.beer, CC BY 4.0; Cole, Matthew T., California ABC Product Data Project (cleaned California Department of Alcoholic Beverage Control price postings); Kansas Department of Revenue active brands. Brewery list: Open Brewery DB, MIT. Fonts: Anton, Barlow Condensed, Kalam and Zilla Slab, SIL Open Font License. QR code: qrcode-generator by Kazuhiko Arase, MIT. License texts are in `licenses`. Beer and brewery names and logos belong to their owners.
+Beer details: Catalog.beer, CC BY 4.0; Cole, Matthew T., California ABC Product Data Project (cleaned California Department of Alcoholic Beverage Control price postings); Kansas and Colorado Departments of Revenue active brands. Brewery list: Open Brewery DB, MIT. Fonts: Anton, Barlow Condensed, Kalam and Zilla Slab, SIL Open Font License. QR code: qrcode-generator by Kazuhiko Arase, MIT. License texts are in `licenses`. Beer and brewery names and logos belong to their owners.

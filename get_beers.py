@@ -9,6 +9,7 @@ It stops before your free monthly allowance runs out. Run it again to carry on o
 Beer data: Catalog.beer, CC BY 4.0.
 """
 import base64
+import collections
 import concurrent.futures
 import csv
 import getpass
@@ -96,13 +97,22 @@ def ask(path, key, tries=3):
     raise OSError(problem)
 
 
+def lacking():
+    """Breweries on the state lists whose beers have no ABV yet, the ones with most beers first."""
+    path = os.path.join(HERE, "more.csv")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8", newline="") as handle:
+        return [n for n, _c in collections.Counter(r["maker"] for r in csv.DictReader(handle) if not r["abv"]).most_common()]
+
+
 def wanted(extra):
     """Brewery names, most useful first."""
     with open(os.path.join(HERE, "breweries.csv"), encoding="utf-8", newline="") as handle:
         rows = [r for r in csv.DictReader(handle) if r["state"] == "California"]
     split = [(p, r["city"]) for r in rows for p in re.split(r"\s+[-/]\s*|\s*/\s*", r["name"]) if len(p) > 2]
     order = list(extra) + names(LOCAL) + [n for n, city in split if city in COUNTY]
-    order += names(WIDER) + [n for n, city in split if city not in COUNTY]
+    order += lacking() + names(WIDER) + [n for n, city in split if city not in COUNTY]
     return list(dict.fromkeys(filter(None, map(loose, order))))
 
 

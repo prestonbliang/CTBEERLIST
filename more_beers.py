@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Adds beers from two official lists to the app's search, on top of beers.csv.
+"""Adds beers from official state lists to the app's search, on top of beers.csv.
 
-    python3 more_beers.py                 opens both pages, then reads what you saved in Downloads
+    python3 more_beers.py                 opens the pages, then reads what you saved in Downloads
     python3 more_beers.py FILE [FILE]     reads files you already have
 
-1. California: every beer a brewery or distributor may sell in the state must be on the state's price list.
-   Names and breweries, no ABV. Cleaned copy by Matthew T. Cole, California ABC Product Data Project.
-2. Kansas: every beer registered there, with its exact ABV. Kansas Department of Revenue.
+- California: every beer a brewery or distributor may sell in the state must be on the state's price list.
+  Names and breweries, no ABV. Cleaned copy by Matthew T. Cole, California ABC Product Data Project.
+- Kansas and Colorado: every beer registered there, with its ABV. New York, Ohio, Illinois, Louisiana, Minnesota,
+  New Mexico, Oklahoma, Kentucky, Arkansas, South Carolina and South Dakota use Colorado's system, so an export
+  from any of them works too: https://ny.productregistrationonline.com/activebrands and so on.
 
 Writes more.csv (name,maker,style,abv). ABV stays blank when no list has it; it is never guessed.
 Styles are only filled in when the beer's own name says so ("... Hazy IPA").
@@ -18,7 +20,10 @@ import html.parser
 import io
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import webbrowser
 import xml.etree.ElementTree as ET
@@ -29,6 +34,7 @@ from server import HERE, maker_key, number_text, plain, tidy_style
 OUT = os.path.join(HERE, "more.csv")
 CALIFORNIA = "https://sites.google.com/site/matthewtcoleecon/ca-abc-price-project"
 KANSAS = "https://www.kdor.ks.gov/apps/liquorlicensee/ActiveBrands/"
+COLORADO = "https://co.productregistrationonline.com/brands"
 
 # Read off the brewery's own page by hand, for beers people asked for.
 CHECKED = [("One Wish Mallow", "Great Notion Brewing", "Smoothie Sour", "6.4")]
@@ -150,7 +156,7 @@ def style_in(name):
 
 
 SKIP = re.compile(r"\b(?:variety|varity|mix(?:ed)? ?(?:pack|case)|sampler|assorted|gift ?(?:set|pack)|combo|"
-                  r"tap handle|advent|deposit|test product|do not use)\b", re.I)
+                  r"tap handle|advent|deposit|test product|do not use)\b|(?<![\d-])(?<!\d )\bpack\s*$|^\s*0?\.\d+\s*$", re.I)
 
 # ---------------------------------------------------------------- reading files
 
@@ -166,9 +172,12 @@ class Table(html.parser.HTMLParser):
         self.rows, self.cell = [], None
 
     def handle_starttag(self, tag, attrs):
-        if tag == "tr":
+        if tag in ("tr", "row"):
             self.rows.append([])
-        elif tag in ("td", "th"):
+        elif tag in ("td", "th", "cell") and self.rows:
+            spot = str(dict(attrs).get("ss:index") or "")
+            if spot.isdigit() and int(spot) < 200:
+                self.rows[-1] += [""] * (int(spot) - 1 - len(self.rows[-1]))
             self.cell = []
 
     def handle_data(self, data):
@@ -176,7 +185,7 @@ class Table(html.parser.HTMLParser):
             self.cell.append(data)
 
     def handle_endtag(self, tag):
-        if tag in ("td", "th") and self.cell is not None and self.rows:
+        if tag in ("td", "th", "cell") and self.cell is not None and self.rows:
             self.rows[-1].append(" ".join("".join(self.cell).split()))
             self.cell = None
 
@@ -228,32 +237,55 @@ def text_rows(handle):
     yield from csv.reader((line.replace("\0", "") for line in stream), delimiter=mark)
 
 
-def rows_of(path):
-    """Every table in a file: .csv, .xlsx, a web table saved as .xls, or a .zip of any of those."""
-    if zipfile.is_zipfile(path):
-        with zipfile.ZipFile(path) as box:
+SHEETS = (".csv", ".txt", ".tsv", ".xlsx", ".xlsm", ".xls", ".xml")
+
+
+def open_old_excel(data, name):
+    """The oldest Excel format, by way of LibreOffice if it's installed."""
+    office = shutil.which("soffice") or shutil.which("libreoffice")
+    if not office:
+        raise Trouble("%s is an old-style Excel file. Open it, choose Save As, pick CSV, then run this again." % name)
+    folder = tempfile.mkdtemp()
+    with open(os.path.join(folder, "list.xls"), "wb") as handle:
+        handle.write(data)
+    subprocess.run([office, "--headless", "--convert-to", "csv", "--outdir", folder, os.path.join(folder, "list.xls")],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+    with open(os.path.join(folder, "list.csv"), "rb") as handle:
+        yield from text_rows(handle)
+
+
+def tables(handle, name, peek):
+    """The tables in one open file, going by what's inside it, not what it's called."""
+    start = handle.read(600)
+    handle.seek(0)
+    if start[:2] == b"PK":
+        with zipfile.ZipFile(handle) as box:
             if "[Content_Types].xml" in box.namelist():
                 yield sheet_rows(box)
                 return
             for item in box.infolist():
                 base = os.path.basename(item.filename)
-                if not item.is_dir() and not base.startswith(".") and "__MACOSX" not in item.filename \
-                        and base.lower().endswith((".csv", ".txt", ".tsv")):
-                    with box.open(item) as handle:
-                        yield text_rows(io.BufferedReader(handle))
-        return
+                if item.is_dir() or base.startswith(".") or "__MACOSX" in item.filename:
+                    continue
+                if base.lower().endswith((".csv", ".txt", ".tsv")):
+                    with box.open(item) as inner:
+                        yield text_rows(io.BufferedReader(inner))
+                elif base.lower().endswith(SHEETS):
+                    yield from tables(io.BytesIO(box.read(item)), base, peek)
+    elif start.startswith(b"\xd0\xcf\x11\xe0"):
+        yield open_old_excel(handle.read(), name)
+    elif re.match(rb"(?:\xef\xbb\xbf)?\s*<", start):
+        table = Table()
+        table.feed(handle.read(2000000 if peek else -1).decode("utf-8", "replace"))
+        yield iter(table.rows)
+    else:
+        yield text_rows(handle)
+
+
+def rows_of(path, peek=False):
+    """Every table in a file: .csv, Excel, a web table saved as Excel, or a .zip of any of those."""
     with open(path, "rb") as handle:
-        start = handle.read(600)
-        if start.startswith(b"\xd0\xcf\x11\xe0"):
-            raise Trouble("%s is an old-style Excel file. Open it, choose Save As, pick CSV, then run this again."
-                          % os.path.basename(path))
-        handle.seek(0)
-        if re.match(rb"(?:\xef\xbb\xbf)?\s*<", start):
-            table = Table()
-            table.feed(handle.read().decode("utf-8", "replace"))
-            yield iter(table.rows)
-        else:
-            yield text_rows(handle)
+        yield from tables(handle, os.path.basename(path), peek)
 
 
 def squash(name):
@@ -268,33 +300,55 @@ def column(heads, *wanted):
         for i, head in enumerate(heads):
             if head.startswith(want) and not re.search(r"(?:size|type|category|state|county|config\w*|id|code)$", head):
                 return i
+    for want in wanted:
+        for i, head in enumerate(heads):
+            if want in ("alcohol", "abv") and want in head and not re.search(r"(?:type|category|id|code)$", head):
+                return i  # "Percent Alcohol"
     return None
 
 
+def state_columns(heads):
+    """Where a state registry keeps what we need, or None if this isn't one."""
+    brand = column(heads, "branddescription", "brandname", "brand", "brandlabeldescription")
+    label = column(heads, "labeldescription", "labelname", "fancifulname", "label")
+    abv = column(heads, "alcohol", "abv", "alc")
+    if brand is None or abv is None or (label is None and "brandlabel" not in heads[brand]):
+        return None
+    return [brand, label, abv, column(heads, "supplier", "licensee", "importer", "brandowner"),
+            column(heads, "itemtype", "producttype", "beveragetype"), column(heads, "combo"), column(heads, "vap"),
+            column(heads, "vintage"), column(heads, "appellation")]
+
+
 def read(path, california, kansas, peek=False):
-    """Sorts a file's rows into the right list. Returns which list it was, and how many rows."""
+    """Sorts a file's rows into the right list. Returns which list it was, and how many rows.
+
+    With peek it stops at the first row, and returns that row (to tell two lists apart) instead of a count."""
     kind, count, seen = "", 0, []
-    for rows in rows_of(path):
+    for rows in rows_of(path, peek):
         spots, seen = None, []
         for row in rows:
             if spots is None:
                 heads = [squash(c) for c in row]
-                brand, label = column(heads, "branddescription"), column(heads, "labeldescription")
-                abv, supplier = column(heads, "alcohol", "abv"), column(heads, "supplier")
                 trade = column(heads, "tradename", "tradenameclean", "brewery", "brewer")
                 product = column(heads, "productname", "productnameclean", "product", "beername", "variety")
-                if None not in (brand, label, abv):
-                    kind, spots = "Kansas", (brand, label, abv, supplier, column(heads, "itemtype"),
-                                             column(heads, "combo"), column(heads, "vap"))
+                state = state_columns(heads)
+                if state:
+                    kind, spots = "Kansas" if "item" in heads else "Another state's", state
                 elif None not in (trade, product) and trade != product:
                     kind, spots = "California", (trade, product)
                 else:
                     seen.append(row)
                     if len(seen) > 15:
                         break
-                if peek and kind:
-                    return kind, 0
+                if peek and kind == "California":
+                    return kind, ""
                 continue
+            if kind and len(kind) > 2 and kind != "California":  # approval numbers look like CO-00165809-0000
+                code = re.search(r"(?:^|\s)([A-Z]{2})-\d{6,}", " ".join(map(str, row)))
+                if code:
+                    kind = "Kansas" if code.group(1) == "KS" else code.group(1)
+            if peek:
+                return kind, str(list(map(str, row))[:6])
             pick = [row[i] if i is not None and i < len(row) else "" for i in spots]
             count += 1
             if kind == "California":
@@ -312,28 +366,45 @@ def read(path, california, kansas, peek=False):
 BREWERY = re.compile(r"\b(?:brew|cider|meader|beer c|bier|brau|ales\b|aleworks|ale works|cerve)", re.I)
 
 
-def kansas_beers(rows, makers):
-    """(brewery, beer, ABV), one line per beer."""
+SURE = re.compile(r"\b(?:ipa|ale|lager|pils|pilsner|pilsener|stout|porter|saison|gose|hefeweizen|kolsch|witbier|dipa|"
+                  r"india pale)\b")
+MIDDLEMAN = re.compile(r"distribut|wholesal|southern glazer|republic national|breakthru|logistic|wines?\b|spirits", re.I)
+
+
+def state_beers(rows, makers):
+    """(brewery, beer, ABV), one line per beer, from registries that also list wine and spirits."""
     votes = collections.defaultdict(collections.Counter)
-    for brand, label, abv, supplier, kind, combo, vap in rows:
+    for brand, label, abv, supplier, kind, combo, vap, vintage, place in rows:
+        brand, label = " ".join(brand.split()), " ".join(label.split())
+        if not label and " - " in brand:  # "GREAT NOTION Serious Robot - GREAT NOTION"
+            whole, brand = brand.rsplit(" - ", 1)
+            label = whole[len(brand):].strip() if whole.lower().startswith(brand.lower()) else whole
         kind, whole = kind.lower(), brand + " " + label
         if "yes" in (combo.lower(), vap.lower()) or SKIP.search(whole):
             continue
-        if kind and not ("beer" in kind or "malt" in kind or re.search(r"\bcider\b", whole, re.I)):
-            continue
-        supplier = re.sub(r"\s*\(\d+\)\s*$", "", supplier)
-        if loose(brand) in makers or BREWERY.search(brand):
+        abv = number_text(abv, 70)
+        brewery = loose(brand) in makers or bool(BREWERY.search(brand))
+        if kind:
+            if not ("beer" in kind or "malt" in kind or re.search(r"\bcider\b", whole, re.I)):
+                continue
+        elif not abv or float(abv) > 20 or vintage.strip() or place.strip() or not (brewery or SURE.search(plain(label))):
+            continue  # no type given, and nothing says it's a beer
+        supplier = re.sub(r"\s*\([\d-]+\)\s*$", "", supplier)
+        if brewery:
             maker, name = brand, label or brand
+            if not label and BREWERY.search(brand):
+                continue
+        elif MIDDLEMAN.search(supplier):
+            continue  # a distributor's name isn't the brewery
         else:
             maker = supplier or brand
-            name = label if plain(brand) in plain(label) else brand + " " + label
-        abv = number_text(abv, 70)
+            name = label if plain(brand) in plain(label) else whole
         if name.strip() and abv:
             votes[(maker, name)][abv] += 1
     return [(maker, name, found.most_common(1)[0][0]) for (maker, name), found in votes.items()]
 
 
-def merge(california, kansas_rows, have):
+def merge(california, state_rows, have):
     """Beers the built-in list lacks, or lacks an ABV for."""
     makers, known = {}, Known()
     for name, maker, style, abv in have:
@@ -343,7 +414,7 @@ def merge(california, kansas_rows, have):
     def clean(maker, name):
         maker = " ".join(maker.split())
         key = loose(maker)
-        shown = makers.setdefault(key, nice(maker))
+        shown = makers.setdefault(key, nice(re.sub(r"[, ]+(?:llc|inc|ltd)\.?$", "", maker, flags=re.I)))
         short = nice(name)
         words, own = plain(short).split(), key.split()  # "Great Notion Ripe" -> "Ripe"
         if own and words[:len(own)] == own and len(words) > len(own):
@@ -355,7 +426,7 @@ def merge(california, kansas_rows, have):
 
     strong, new = Known(), {}
     kansas = []
-    for maker, name, abv in kansas_beers(kansas_rows, set(makers)):
+    for maker, name, abv in state_beers(state_rows, set(makers) | {loose(trade) for trade, _name in california}):
         key, shown, short = clean(maker, name)
         strong.add(key, beer_words(short), abv)
         kansas.append((key, shown, short, abv))
@@ -389,58 +460,73 @@ def merge(california, kansas_rows, have):
     return sorted(new.values(), key=lambda r: (r[1].lower(), r[0].lower()))
 
 
-def kind_of(path):
-    """Which list a file is, going by its columns, whatever it's called."""
-    try:
-        return read(path, collections.Counter(), [], peek=True)[0]
-    except Exception:
-        return ""
-
-
-def downloads(days):
-    """The newest copy of each list in Downloads, including ones the browser already unzipped."""
+def look(days):
+    """The newest copy of each list in Downloads, and what else is there that might have been one."""
     folder = os.path.join(os.path.expanduser("~"), "Downloads")
-    files = []
-    for path in glob.glob(os.path.join(folder, "*")) + glob.glob(os.path.join(folder, "*", "*.csv")):
-        if os.path.isfile(path) and path.lower().endswith((".csv", ".xlsx", ".xls", ".zip")):
-            info = os.stat(path)
-            when = max(info.st_mtime, info.st_ctime)
-            if when > time.time() - days * 86400:
-                files.append((when, path))
-    found = {}
-    for _when, path in sorted(files, reverse=True)[:60]:
-        kind = kind_of(path)
+    files, waiting, other = [], [], []
+    for path in glob.glob(os.path.join(folder, "*")) + glob.glob(os.path.join(folder, "*", "*")):
+        name = os.path.basename(path).lower()
+        if not os.path.isfile(path):
+            continue
+        info = os.stat(path)
+        when = max(info.st_mtime, info.st_ctime)
+        if when < time.time() - days * 86400:
+            continue
+        if name.endswith((".crdownload", ".part", ".download", ".partial")):
+            waiting.append(os.path.basename(path))
+        elif name.endswith(SHEETS + (".zip",)) or "." not in name:
+            files.append((when, path))
+    found, rows = {}, {}
+    for when, path in sorted(files, reverse=True)[:80]:
+        try:
+            kind, first = read(path, collections.Counter(), [], peek=True)
+        except Exception as err:  # some other file, or one we can't read
+            if time.time() - when < 86400:
+                other.append("%s: %s" % (os.path.basename(path), str(err)[:300] or type(err).__name__))
+            continue
         year = re.search(r"20\d\d", os.path.basename(path))
-        if kind == "California" and year:
-            kind += " " + year.group()
-        if kind:
-            found.setdefault(kind, path)
-    return found
+        if kind == "California":
+            found.setdefault(kind + (" " + year.group() if year else ""), path)
+        elif first not in rows.values():  # a second copy of the same list has the same first row
+            name = kind if kind not in found else "Another state (%s)" % os.path.basename(path)
+            found[name], rows[name] = path, first
+    return found, waiting, other
 
 
 def missing(found):
     names = {k.split()[0] for k in found}
-    return [n for n in ("California", "Kansas") if n not in names]
+    gone = [n for n in ("California", "Kansas") if n not in names]
+    return gone + ([] if names - {"California", "Kansas"} else ["Colorado"])
 
 
 def ask_for_files():
-    found = downloads(20)
+    found, waiting, other = look(20)
     if missing(found):
-        print("""
-Two pages are opening in your browser. Save one file from each:
-
-  1. California ABC Product Data Project: scroll to Annual Data Files and click 2026.
-  2. Kansas Active Brand Search: wait for the table to fill in, then click "Export to Excel".
-""", flush=True)
-        for name, page in (("California", CALIFORNIA), ("Kansas", KANSAS)):
-            if name in missing(found):
-                print("  " + page, flush=True); webbrowser.open(page)
+        steps = {
+            "California": (CALIFORNIA, "scroll to Annual Data Files and click 2026."),
+            "Kansas": (KANSAS, 'wait for the table to fill in, then click "Export to Excel".'),
+            "Colorado": (COLORADO, "type 01/01/2022 and today's date in Submitted Date Range, click Apply Filters,\n"
+                                   "    then the blue Export Results button. Leave the page open until the file is saved.")}
+        print("\nSave one file from each page that opens:\n", flush=True)
+        for name in missing(found):
+            print("  %s: %s\n    %s\n" % (name, steps[name][1], steps[name][0]), flush=True)
+            webbrowser.open(steps[name][0])
     while missing(found):
         if input("When they have finished downloading, press Enter (or type skip): ").strip().lower() == "skip":
             break
-        found = downloads(20)
-        for name in missing(found):
-            print("  The %s file isn't in Downloads yet." % name, flush=True)
+        found, waiting, other = look(20)
+        if not missing(found):
+            break
+        print("\n  Still need: %s" % ", ".join(missing(found)))
+        for name in waiting:
+            print("  Still downloading: %s" % name)
+        if other:
+            print("  Saved today, but not a beer list I can read:")
+            for line in other[:8]:
+                print("    " + line)
+        elif not waiting:
+            print("  Nothing new was saved in Downloads today. The export may not have finished.")
+        print("  You can also type skip to go on without it.\n", flush=True)
     return list(found.values())
 
 
@@ -456,11 +542,12 @@ def main():
         except Trouble as err:
             print("  " + str(err))
             continue
-        except (OSError, zipfile.BadZipFile, ET.ParseError, csv.Error, UnicodeError) as err:
+        except (OSError, zipfile.BadZipFile, ET.ParseError, csv.Error, UnicodeError, RuntimeError,
+                subprocess.SubprocessError) as err:
             print("  Couldn't read it (%s). Download it again." % err)
             continue
-        got.add(kind)
-        print("  %s list, %s rows" % (kind, format(count, ",")), flush=True)
+        got.add(kind if kind not in got or kind == "California" else "Another")
+        print("  %s list, %s rows" % (kind.replace("CO", "Colorado"), format(count, ",")), flush=True)
     if not got:
         raise Trouble("Nothing was added. more.csv is unchanged.")
     have = []
@@ -475,9 +562,8 @@ def main():
     os.replace(OUT + ".new", OUT)
     print("\nAdded %s beers from %s breweries. %s of them have an ABV." % (
         format(len(rows), ","), format(len({r[1] for r in rows}), ","), format(sum(bool(r[3]) for r in rows), ",")))
-    for name in ("California", "Kansas"):
-        if name not in got:
-            print("The %s list is still missing. Run this again once you have it." % name)
+    for name in missing(got):
+        print("The %s list is still missing. Run this again once you have it." % name)
 
 
 if __name__ == "__main__":
