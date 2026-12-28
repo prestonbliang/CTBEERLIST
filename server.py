@@ -67,6 +67,7 @@ MAX_BOTTLES = 300
 SECTIONS = ["Pils/Wit/Hef", "IPA/Hazy/Pale Ale", "Ciders/Hard Seltzers/Other", "Sours/Lambics/Wild Ales",
             "Belgians/Saisons/Old Ales", "Stouts & Porters"]
 STARTER = os.path.join(HERE, "starter.json")  # the restaurant's own list, offered while the board is empty
+TAPSHEET = os.path.join(HERE, "tapsheet.json")  # what the restaurant's tap sheet says, written by read_sheet.py
 
 # ---------------------------------------------------------------- text helpers
 
@@ -207,13 +208,14 @@ def new_pin():
 
 def blank_data(pin):
     return {"pin": pin, "key": "", "rev": 1, "taps": read_taps(TAPS), "beers": [], "past": [],
-            "bottles": [], "updated": 0, "logos": {}, "look": copy.deepcopy(LOOK), "undo": None}
+            "bottles": [], "updated": 0, "logos": {}, "look": copy.deepcopy(LOOK), "undo": None, "sheet": {}}
 
 
 def upgrade(data):
     """Lists saved by an older version gain whatever has been added since."""
     data.setdefault("bottles", [])
     data.setdefault("updated", 0)
+    data.setdefault("sheet", {})
     data["look"]["show"] = {**LOOK["show"], **data["look"].get("show", {})}
     return data
 
@@ -226,6 +228,8 @@ def finish(before, fresh, undoable):
     if not undoable:
         return None
     fresh["undo"] = uuid.uuid4().hex
+    if fresh["sheet"] != before["sheet"]:
+        fresh["sheet"]["undo"] = fresh["undo"]
     return {"id": fresh["undo"], **{k: before[k] for k in ("beers", "past", "bottles", "taps", "look")
                                     if before[k] != fresh[k]}}
 
@@ -582,6 +586,7 @@ class App:
         with open(os.path.join(HERE, "websites.csv"), encoding="utf-8", newline="") as handle:
             self.websites = {maker_key(row["name"]): (row["website"], row["word"]) for row in csv.DictReader(handle)}
         self._breweries, self._beers = None, None  # read from disk the first time someone searches
+        self.sheet = self.read_tapsheet()
         self.files, stamp = {}, hashlib.sha256()
         for root, _dirs, names in os.walk(WEB):
             for name in sorted(names):
@@ -638,6 +643,86 @@ class App:
                 self._beers = rows
             return self._beers
 
+    # -- following the restaurant's tap sheet
+
+    def read_tapsheet(self):
+        """The file is part of the app, so a new one arrives with each deploy. A bad one is ignored."""
+        # Vercel's preview copies share the real database, so only the live one may follow the sheet.
+        if not os.path.exists(TAPSHEET) or os.environ.get("VERCEL_ENV", "production") != "production":
+            return None
+        try:
+            with open(TAPSHEET, encoding="utf-8") as handle:
+                raw = json.load(handle)
+            taps = {}
+            for tap, entry in raw["taps"].items():
+                if entry.get("wait") or entry.get("check"):
+                    continue  # not delivered yet, or nobody has confirmed which beer it is
+                beer = self.clean_beer({**entry["beer"], "tap": tap}, lambda _name: False) if entry["beer"] else None
+                if beer:
+                    sent = entry["beer"].get("suggest") or {}
+                    beer["suggest"] = {i: price_text(sent.get(i)) for i, _name, _shape in POURS}
+                taps[tap] = beer
+            return {"made": int(raw["made"]), "taps": taps}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, Problem) as err:
+            print("Couldn't read the tap sheet file: %r" % err, flush=True)
+            return None
+
+    def follow_sheet(self):
+        """Put a newer tap sheet on the board. Never stops the TV from getting its list."""
+        data = self.store.data
+        if not self.sheet or not data["beers"] or self.sheet["made"] <= data["sheet"].get("made", 0):
+            return
+        try:
+            self.store.change(self.apply_sheet, undoable=True)
+        except Problem as err:
+            print("Tap sheet not applied: %s" % err, flush=True)
+
+    def apply_sheet(self, data):
+        """Change only the taps whose line on the sheet changed, so what staff do on a phone stays put."""
+        last = data["sheet"]
+        if self.sheet["made"] <= last.get("made", 0):
+            raise Problem("Another copy of the app got there first.", 409)
+        seen, known = dict(last.get("taps") or {}), copy.deepcopy(data["beers"] + data["past"])
+        up, off, bare = [], [], []
+        for tap, wanted in self.sheet["taps"].items():
+            before = seen.get(tap)
+            now = [plain(wanted["name"]), maker_key(wanted["maker"]), wanted["tag"]] if wanted else []
+            seen[tap] = now
+            there = next((b for b in data["beers"] if b["tap"] == tap), None)
+            if wanted and there and alike(there, wanted):
+                fill_blanks(there, wanted, before[2] if before else "")
+                continue
+            if before is not None and before[:2] == now[:2]:
+                continue  # the sheet says what it said last time, so staff changed this tap on purpose
+            if there:
+                data["beers"].remove(there)
+                retire(data, there)
+            if wanted:
+                beer = from_sheet(wanted, known, data)
+                data["beers"].append(beer)
+                data["past"] = [p for p in data["past"] if not same(p, beer)]
+                add_tap(data["taps"], tap)
+                up.append("%s: %s" % (tap, beer["name"]))
+                bare += [] if beer["logo"] else [beer["id"]]
+            elif there:
+                off.append("%s: %s" % (tap, there["name"]))
+        said = ["On " + ", ".join(up)] if up else []
+        said += ["Off " + ", ".join(off)] if off else []
+        data["sheet"] = {"made": self.sheet["made"], "taps": seen,
+                         "text": ". ".join(said) if said else last.get("text", ""),
+                         "when": int(time.time()) if said else last.get("when", 0),
+                         "logos": bare}
+
+    def next_logo(self):
+        """After the sheet brings in new beers, the TV's own visits look for their logos, one at a time."""
+        if not self.store.data["sheet"].get("logos"):
+            return
+        try:
+            found = self.store.change(lambda data: data["sheet"]["logos"].pop(0) if data["sheet"].get("logos") else "")
+            self.fill_logo({"id": found})
+        except Exception as err:  # a logo is never worth a blank TV
+            print("Logo search failed: %r" % err, flush=True)
+
     # -- what the pages read
 
     def board(self, look=None):
@@ -674,13 +759,15 @@ class App:
             out = self.board()
             whole = {b["id"]: b for b in self.store.data["beers"]}
             for beer in out["beers"]:
-                beer.update(site=whole[beer["id"]].get("site", ""), note=whole[beer["id"]].get("note", ""))
+                beer.update(site=whole[beer["id"]].get("site", ""), note=whole[beer["id"]].get("note", ""),
+                            suggest=whole[beer["id"]].get("suggest") or {})
             out.update(bottles=self.shelf(), sections=SECTIONS, starter=0)
             if not out["beers"] and os.path.exists(STARTER):
                 with open(STARTER, encoding="utf-8") as handle:
                     out["starter"] = len(json.load(handle)["beers"])
             out.update(builtin=os.path.exists(os.path.join(HERE, "beers.csv")), hosted=HOSTED, taps=self.store.data["taps"], web=bool(self.store.data.get("web_key")), lookup=bool(self.store.data["key"]), address=self.addresses(),
                        undo=self.store.data.get("undo"),
+                       sheet={k: self.store.data["sheet"].get(k) for k in ("text", "when", "undo")},
                        themes={k: {"name": v[0], "ground": v[1], "ink": v[3], "accent": v[5]}
                                for k, v in THEMES.items()})
             return out
@@ -1331,6 +1418,54 @@ def retire(data, beer):
     data["past"] = ([beer] + [p for p in data["past"] if not same(p, beer)])[:MAX_PAST]
 
 
+def alike(one, two):
+    """The same beer, allowing for how people type: "Nado" and "Nado Japanese Lager", "Pure" and "Pure Project"."""
+    first, second = maker_key(one["maker"]), maker_key(two["maker"])
+    if first and second and not (first + " ").startswith(second + " ") and not (second + " ").startswith(first + " "):
+        return False
+    a, b = (set(re.sub(r"\b20\d\d\b", "", plain(beer["name"])).split()) for beer in (one, two))
+    if a == b:
+        return True
+    # Extra words such as "lager" don't matter, unless each name has its own: House IPA is not House Lager.
+    return bool(a - COMMON) and a - COMMON == b - COMMON and (a <= b or b <= a)
+
+
+def fill_blanks(beer, wanted, old_tag):
+    """Same beer as before: add only what's missing, and never touch what staff typed."""
+    for key in ("maker", "style", "abv", "ibu"):
+        beer[key] = beer.get(key) or wanted[key]
+    if wanted["tag"] and not beer.get("tag"):
+        beer["tag"] = wanted["tag"]
+    elif not wanted["tag"] and old_tag and beer.get("tag") == old_tag:
+        beer["tag"] = ""  # the sheet put this label on, and now takes it off
+    if not any(beer["prices"].values()):
+        beer["suggest"] = wanted["suggest"]
+
+
+def from_sheet(wanted, known, data):
+    """A beer new to its tap, with everything the app already knows about it."""
+    beer = {**copy.deepcopy(wanted), "id": uuid.uuid4().hex[:12]}
+    old = next((b for b in known if alike(b, wanted)), None)
+    if old:
+        for key in ("name", "maker", "style", "abv", "ibu", "rating", "color", "logo", "note", "site", "from"):
+            beer[key] = old.get(key) or beer[key]
+        if old.get("tag", "") == beer["tag"]:  # a happy hour price doesn't follow a beer to a regular tap
+            beer["prices"] = copy.deepcopy(old["prices"])
+    if beer["tag"]:
+        # Beers sharing a label such as "$6 'til 6" share prices. If they don't all agree, leave it to staff.
+        sets = [b["prices"] for b in data["beers"] if b.get("tag") == beer["tag"] and any(b["prices"].values())]
+        if sets and all(s == sets[0] for s in sets):
+            beer["prices"] = copy.deepcopy(sets[0])
+    beer["logo"] = beer["logo"] or data["logos"].get(maker_key(beer["maker"]), "")
+    return beer
+
+
+def add_tap(taps, tap):
+    if tap not in taps:
+        later = [i for i, t in enumerate(taps) if t.isdigit() and tap.isdigit() and int(t) > int(tap)]
+        taps.insert(later[0] if later else len(taps), tap)
+
+
 # ---------------------------------------------------------------- web server
 
 
@@ -1422,6 +1557,8 @@ def make_handler(app):
             if path == "/api/board":
                 # The TV says what it already has, so an unchanged list costs almost nothing.
                 app.store.refresh()
+                app.follow_sheet()
+                app.next_logo()
                 have = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("have", [""])[0]
                 if have == "%s-%s" % (app.store.data["rev"], app.page):
                     return self.reply(204, b"")
@@ -1429,6 +1566,7 @@ def make_handler(app):
             if path == "/api/menu":
                 # Vercel answers repeat visitors from its cache, so a busy night doesn't reach the database.
                 app.store.refresh()
+                app.follow_sheet()
                 return self.reply(200, app.menu(), cache="public, max-age=10, s-maxage=20, stale-while-revalidate=60")
             if name in app.files:
                 kind = name.rsplit(".", 1)[-1]
@@ -1450,6 +1588,7 @@ def make_handler(app):
                 app.store.refresh()
                 guard.check(self.client_address[0], self.headers.get("X-Pin", ""),
                             app.store.data["pin"])
+                app.follow_sheet()
                 name = self.path.split("?")[0][5:] if self.path.startswith("/api/") else ""
                 try:
                     length = int(self.headers.get("Content-Length") or 0)

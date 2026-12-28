@@ -68,6 +68,25 @@ Don't open this version to the internet or the guest network. Use option 1 for t
 - **Bottles and cans:** the *Bottles* page works the same way. They show on the menu page; to add them to the TV, turn on *Look > Bottles and cans*.
 - **A label such as "$6 'til 6" or "Last keg":** touch the tap, then *Change details, label or logo*.
 
+## Following the tap sheet
+
+The board can follow the bar's own spreadsheet. `read_sheet.py` turns the sheet's **Draft Inventory** tab into `tapsheet.json`, and the app applies that file the next time a TV checks in after a deploy. A scheduled Claude task does this several times a day; by hand it's:
+
+```
+pip install openpyxl
+python3 read_sheet.py "CT Bar Inventory_Draft Only.xlsx"
+python3 read_sheet.py --check
+git commit -am "Tap sheet" && git push
+```
+
+- **Only changed taps change.** If staff swap a beer on a phone, it stays until that tap's line on the sheet changes.
+- **OPEN** takes the beer off. **Green** (not delivered yet) and blank lines leave the tap alone. **Orange** adds the "$6 'til 6" label.
+- **S2 to S8** on the sheet are taps **A to G**.
+- **Prices aren't on the sheet.** A beer that was here before gets its old prices back, and a happy hour tap gets the happy hour prices. Anything else goes up without prices until staff open it, check the suggestion and touch **Save changes**.
+- The staff page says what the sheet changed, with an **Undo**.
+- `read_sheet.py` won't guess: a beer it can't match has to be settled with `--set` before `--check` says READY.
+- Keg costs never go in the file, because this repository can be public.
+
 ## Good to know
 
 - Search uses `beers.csv` and `more.csv`, lists built into the app, so it's instant and uses no lookups. See below.

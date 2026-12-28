@@ -42,6 +42,7 @@ function cup(shape){const NS='http://www.w3.org/2000/svg',s=document.createEleme
  s.setAttribute('viewBox','0 0 32 42');s.setAttribute('class','cup');s.setAttribute('aria-hidden','true');p.setAttribute('d',CUPS[shape]);s.append(p);return s}
 const stats=b=>[b.style,b.abv&&b.abv+'% ABV'].filter(Boolean).join(', ');
 const priced=b=>S.pours.filter(p=>b.prices&&b.prices[p.id]).map(p=>b.prices[p.id]).join('  ');
+const hinted=b=>priced({prices:b.suggest});
 const bare=price=>String(price||'').replace(/^\$/,'');
 const freeTaps=()=>S.taps.filter(t=>!S.beers.some(b=>b.tap===t));
 
@@ -52,11 +53,16 @@ function drawTaps(){
   const s=el('div','start');s.append(el('p','','Start with the '+S.starter+' beers from the restaurant\'s website menu, with their taps and prices. Then change whatever has moved since December 24.'));
   s.append(btn('Load those '+S.starter+' beers','go',e=>busy(e.target,async()=>{take(await api('start'));toast(S.beers.length+' beers are on the TV',false,S.undo);fillLogos()})));box.append(s)}
  if(!S.beers.length)box.append(el('p','tell',S.starter?'Or touch a tap to add beers one at a time.':'Touch a tap to put a beer on it.'));
+ if(S.sheet&&S.sheet.text&&Date.now()/1000-S.sheet.when<86400){
+  const at=new Date(S.sheet.when*1000).toLocaleString('en-US',{timeZone:'America/Los_Angeles',weekday:'short',hour:'numeric',minute:'2-digit'}),n=el('div','fromsheet');
+  n.append(el('p','','From the tap sheet, '+at+'. '+S.sheet.text+'.'));
+  if(S.undo&&S.undo===S.sheet.undo)n.append(btn('Undo','link',e=>busy(e.target,async()=>{take(await api('undo',{undo:S.undo}));toast('Put back')})));
+  box.append(n)}
  for(const t of S.taps){
   const b=S.beers.find(x=>x.tap===t);
   const line=btn('','tapline'+(b?'':' empty'),()=>b?openSheet(b):takeAim({tap:t}));
   line.append(el('span','badge',t));
-  if(b){const x=el('span','txt'),has=priced(b);line.append(pic(b));x.append(el('b','',b.name),el('span','',b.maker));if(b.tag)x.append(el('span','taglet',b.tag));x.append(el('span',has?'':'missing',has||'No prices yet'));if(!b.abv)x.append(el('span','missing','No ABV yet'));line.append(x)}
+  if(b){const x=el('span','txt'),has=priced(b);line.append(pic(b));x.append(el('b','',b.name),el('span','',b.maker));if(b.tag)x.append(el('span','taglet',b.tag));x.append(el('span',has?'':'missing',has||(hinted(b)?'Check the suggested prices: '+hinted(b):'No prices yet')));if(!b.abv)x.append(el('span','missing','No ABV yet'));line.append(x)}
   else line.append(el('span','txt','Empty. Add a beer'));
   box.append(line)}}
 /* After loading a whole list, look for each brewery's logo in turn. Nobody has to wait for it. */
@@ -139,6 +145,8 @@ function openSheet(source,isNew,manual){
  if(aim&&aim.bottle)return openBottle(source,true);
  const old=aim&&aim.old,b=Object.assign({name:'',maker:'',style:'',abv:'',ibu:'',rating:'',color:'',logo:'',site:'',tag:'',note:''},source,{prices:Object.assign({},source.prices)});
  const free=freeTaps();let picked=false,pics=null;
+ /* A beer from the tap sheet arrives without prices. Offer the suggested ones; they only count once someone saves. */
+ const hint=!isNew&&!priced(b)&&!!hinted(b);if(hint)b.prices=Object.assign({},b.suggest);
  if(isNew){delete b.id;
   b.tap=aim?aim.tap:free[0]||'';
   if(!S.pours.some(p=>b.prices[p.id])&&old)b.prices=Object.assign({},old.prices)}
@@ -151,7 +159,7 @@ function openSheet(source,isNew,manual){
   s.append(btn('Swap for a new beer','go',()=>{d.close();go('beers');takeAim({tap:source.tap,old:source})}),
    btn('Keg is empty, take it off','danger',e=>busy(e.target,async()=>{take(await api('remove',{id:b.id}));d.close();toast(b.name+' is off the TV',false,S.undo)})));f.append(s)}
 
- const money=el('fieldset');money.append(el('legend','','Prices'));const grid=el('div','prices'),boxes={};
+ const money=el('fieldset');money.append(el('legend','','Prices'));if(hint)money.append(el('p','tell','Suggested from what similar kegs sell for. They aren\'t on the TV yet. Fix any that are wrong, then touch Save changes.'));const grid=el('div','prices'),boxes={};
  S.pours.forEach(p=>{const l=el('label'),i=el('input');l.append(cup(p.shape),el('span','',p.label));i.inputMode='decimal';i.autocomplete='off';i.maxLength=10;i.value=bare(b.prices[p.id]);i.oninput=()=>b.prices[p.id]=i.value;i.onfocus=()=>i.select();l.append(i);boxes[p.id]=i;grid.append(l)});
  money.append(grid);
  const sets=new Map();S.beers.forEach(x=>{const k=JSON.stringify(x.prices);if(priced(x)&&x.id!==b.id)sets.set(k,(sets.get(k)||0)+1)});

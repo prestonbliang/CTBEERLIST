@@ -45,6 +45,8 @@ input[type=color]{padding:4px}
 .txt .missing{color:var(--bad)}
 .tapline.empty{background:none;border:2px dashed var(--edge);color:var(--soft)}
 .tapline.empty .badge{color:var(--ink)}
+.fromsheet{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding:8px 14px;background:var(--card);border-left:6px solid var(--gold);border-radius:10px}
+.fromsheet p{flex:1;margin:0;font-size:16px}
 .group{font-size:16px;font-weight:600;color:var(--soft);margin:16px 0 8px}
 .tell{padding:12px 0;color:var(--soft)}
 
