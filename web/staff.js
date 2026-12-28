@@ -85,7 +85,7 @@ function pick(label,list,now,set){
  const f=el('fieldset'),c=el('div','chips');f.append(el('legend','',label));
  list.forEach(v=>{const k=btn(v,'',()=>{set(v);c.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===k))});k.setAttribute('aria-pressed',v===now);c.append(k)});f.append(c);return f}
 function openBottle(source,isNew){
- const b=Object.assign({name:'',maker:'',style:'',abv:'',ibu:'',size:'',price:'',section:'',note:'',logo:''},source);if(isNew){delete b.id;b.price='';b.size=b.section=''}
+ const b=Object.assign({name:'',maker:'',style:'',abv:'',ibu:'',size:'',price:'',section:'',note:'',logo:''},source);if(isNew){delete b.id;b.price='';b.size=b.section=''}else b.was=b.price
  const d=$('sheet');d.textContent='';const f=el('form','sheet');d.append(f);
  const top=el('div','top'),h=el('h2','',isNew?'New bottle or can':b.name);h.id='sheetname';top.append(h,btn('Close','link',()=>d.close()));f.append(top);
  const field=(key,label,opts)=>{const l=el('label','field',label),i=el('input');Object.assign(i,{autocomplete:'off',value:b[key]||''},opts);i.oninput=()=>b[key]=i.value;l.append(i);return l};
@@ -147,6 +147,8 @@ function openSheet(source,isNew,manual){
  const free=freeTaps();let picked=false,pics=null;
  /* A beer from the tap sheet arrives without prices. Offer the suggested ones; they only count once someone saves. */
  const hint=!isNew&&!priced(b)&&!!hinted(b);if(hint)b.prices=Object.assign({},b.suggest);
+ /* What this form opened with, so saving something else never puts back a price a coworker has just changed. */
+ if(!isNew)b.was=Object.assign({},b.prices);
  if(isNew){delete b.id;
   b.tap=aim?aim.tap:free[0]||'';
   if(!S.pours.some(p=>b.prices[p.id])&&old)b.prices=Object.assign({},old.prices)}

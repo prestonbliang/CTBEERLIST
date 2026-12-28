@@ -683,7 +683,7 @@ class App:
         if self.sheet["made"] <= last.get("made", 0):
             raise Problem("Another copy of the app got there first.", 409)
         seen, known = dict(last.get("taps") or {}), copy.deepcopy(data["beers"] + data["past"])
-        up, off, bare = [], [], []
+        up, off, bare, moving = [], [], [], {b["id"] for b in data["beers"]}
         for tap, wanted in self.sheet["taps"].items():
             before = seen.get(tap)
             now = [plain(wanted["name"]), maker_key(wanted["maker"]), wanted["tag"]] if wanted else []
@@ -694,11 +694,13 @@ class App:
                 continue
             if before is not None and before[:2] == now[:2]:
                 continue  # the sheet says what it said last time, so staff changed this tap on purpose
+            if there and wanted and before and alike({"name": before[0], "maker": before[1]}, wanted):
+                continue  # nor does fixing a spelling on the sheet bring in a new beer
             if there:
                 data["beers"].remove(there)
                 retire(data, there)
             if wanted:
-                beer = from_sheet(wanted, known, data)
+                beer = from_sheet(wanted, known, data, moving)
                 data["beers"].append(beer)
                 data["past"] = [p for p in data["past"] if not same(p, beer)]
                 add_tap(data["taps"], tap)
@@ -1164,7 +1166,7 @@ class App:
 
     def save_beer(self, body):
         beer = self.clean_beer(body)
-        tap, maker, logo = beer["tap"], beer["maker"], beer["logo"]
+        tap, maker, logo, prices = beer["tap"], beer["maker"], beer["logo"], beer["prices"]
 
         def work(data):
             beers, old = data["beers"], None
@@ -1178,6 +1180,7 @@ class App:
                 if not old:
                     raise Problem("Someone already took that beer off.", 409)
                 beer["id"], beer["from"] = old["id"], old.get("from", "")
+                beer["prices"] = agreed(prices, body.get("was"), old["prices"])
                 beers[beers.index(old)] = beer
             else:
                 if body.get("replace"):
@@ -1197,6 +1200,7 @@ class App:
 
     def save_bottle(self, body):
         bottle = self.clean_bottle(body)
+        sent = bottle["price"]
 
         def work(data):
             shelf, key = data["bottles"], maker_key(bottle["maker"])
@@ -1208,6 +1212,8 @@ class App:
                 if not old:
                     raise Problem("Someone already took that one off.", 409)
                 bottle["id"] = old["id"]
+                if old["price"] and "was" in body and sent == price_text(body["was"]):
+                    bottle["price"] = old["price"]
                 shelf[shelf.index(old)] = bottle
             elif len(shelf) >= MAX_BOTTLES:
                 raise Problem("That's the most bottles and cans the menu can hold.")
@@ -1430,6 +1436,13 @@ def alike(one, two):
     return bool(a - COMMON) and a - COMMON == b - COMMON and (a <= b or b <= a)
 
 
+def agreed(sent, was, old):
+    """The prices to save from a phone's form. One nobody touched there never replaces what a coworker saved meanwhile."""
+    if not isinstance(was, dict) or not any(old.values()):
+        return sent
+    return {i: old.get(i, "") if sent[i] == price_text(was.get(i)) else sent[i] for i in sent}
+
+
 def fill_blanks(beer, wanted, old_tag):
     """Same beer as before: add only what's missing, and never touch what staff typed."""
     for key in ("maker", "style", "abv", "ibu"):
@@ -1442,16 +1455,20 @@ def fill_blanks(beer, wanted, old_tag):
         beer["suggest"] = wanted["suggest"]
 
 
-def from_sheet(wanted, known, data):
-    """A beer new to its tap, with everything the app already knows about it."""
+def from_sheet(wanted, known, data, moving):
+    """A beer new to its tap, with everything the app already knows about it. Prices staff entered are never replaced."""
     beer = {**copy.deepcopy(wanted), "id": uuid.uuid4().hex[:12]}
-    old = next((b for b in known if alike(b, wanted)), None)
+    matches = [b for b in known if alike(b, wanted)]
+    old, sold = next(iter(matches), None), next((b for b in matches if any(b["prices"].values())), None)
     if old:
         for key in ("name", "maker", "style", "abv", "ibu", "rating", "color", "logo", "note", "site", "from"):
             beer[key] = old.get(key) or beer[key]
-        if old.get("tag", "") == beer["tag"]:  # a happy hour price doesn't follow a beer to a regular tap
-            beer["prices"] = copy.deepcopy(old["prices"])
-    if beer["tag"]:
+    if sold:
+        # A beer that only moved taps keeps its prices. One coming back does too, unless it's now sold differently:
+        # a happy hour price doesn't follow it to a regular tap, but staff are offered what it sold for.
+        carried = sold["id"] in moving or sold.get("tag", "") == beer["tag"]
+        beer["prices" if carried else "suggest"] = copy.deepcopy(sold["prices"])
+    if beer["tag"] and not any(beer["prices"].values()):
         # Beers sharing a label such as "$6 'til 6" share prices. If they don't all agree, leave it to staff.
         sets = [b["prices"] for b in data["beers"] if b.get("tag") == beer["tag"] and any(b["prices"].values())]
         if sets and all(s == sets[0] for s in sets):
