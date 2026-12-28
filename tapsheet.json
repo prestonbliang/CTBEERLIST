@@ -2,6 +2,7 @@
  "tapsheet": 1,
  "made": 1798497274,
  "sheet_changed": "2026-12-28T07:46:04.698Z",
+ "notes": {"13": "is on the TV, but has no tapped date", "14": "has no ABV. Copy it from the keg"},
  "taps": {
   "1": {"on": "Bottle Logic \"Logic Light\" lager", "beer": {"name": "Logic Light", "maker": "Bottle Logic Brewing", "style": "American Light Lager", "abv": "4.2"}},
   "2": {"on": "Russian River \"Velvet Glow\" helles lager", "beer": {"name": "Velvet Glow", "maker": "Russian River Brewing Company", "style": "Helles Lager", "abv": "4.8"}},

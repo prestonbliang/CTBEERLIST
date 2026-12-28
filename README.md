@@ -80,11 +80,13 @@ git commit -am "Tap sheet" && git push
 ```
 
 - **Only changed taps change.** If staff swap a beer on a phone, it stays until that tap's line on the sheet changes.
-- **OPEN** takes the beer off. **Green** (not delivered yet) and blank lines leave the tap alone. **Orange** adds the "$6 'til 6" label. The color that counts is the one you see on the beer's name, even when the cell under it is set to another.
+- **OPEN** takes the beer off. **A tapped date** at the end of the line, such as 12/26, means the beer is pouring, whatever its color. **Green** without one (not delivered yet) and blank lines leave the tap alone. **Orange** adds the "$6 'til 6" label. The color that counts is the one you see on the beer's name, even when the cell under it is set to another.
 - **S2 to S8** on the sheet are taps **A to G**.
 - **Prices aren't on the sheet.** A beer that was here before gets its old prices back, and a happy hour tap gets the happy hour prices. Anything else goes up without prices until staff open it, check the suggestion and touch **Save changes**.
 - The staff page says what the sheet changed, with an **Undo**.
-- `read_sheet.py` won't guess: a beer it can't match has to be settled with `--set` before `--check` says READY.
+- `read_sheet.py` won't guess: a beer it can't match has to be settled with `--set` before `--check` says READY. If nobody can tell which beer it is, `--hold` leaves that tap on the TV as it was.
+- **Mistakes on the sheet:** `--check` lists taps that need a person, such as a green beer with a tapped date, a missing date or a missing ABV, and says each one only once. If more than 5 taps go OPEN or blank at once, more than 12 change at once, or the sheet can't be read, it says STOP and the TV stays as it is. `--force` goes ahead after a person has confirmed the sheet is right.
+- `--live 4 25`, after publishing, checks that those taps reached the TV and whether they have prices.
 - Keg costs never go in the file, because this repository can be public.
 
 ## Good to know

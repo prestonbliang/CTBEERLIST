@@ -4,10 +4,18 @@
     python3 read_sheet.py "CT Bar Inventory_Draft Only.xlsx"      read the sheet
     python3 read_sheet.py --set 4 name="Nado" maker="Coronado Brewing Company" \\
         style="Japanese Rice Lager" abv=4.5 suggest="4/5.50//8.50/15.50"    settle one tap
-    python3 read_sheet.py --check                                 is it ready to publish?
+    python3 read_sheet.py --hold 4                                nobody can tell which beer it is
+    python3 read_sheet.py --check                                 is it ready to publish, and what needs a person?
+    python3 read_sheet.py --live 4 25                             after publishing: did those taps reach the TV?
 
 A tap whose line hasn't changed keeps the details it already had. A new line is looked up in the
 built-in beer lists. Whatever can't be matched is marked "check" and stays off the TV until --set.
+--hold leaves what the TV shows on that tap alone, until the sheet's line changes.
+
+People make mistakes on the sheet, so it isn't taken at its word:
+- A beer with a tapped date is pouring, whatever its color.
+- An unclear tap is noted once, for a person to look at. "notes" in the file remembers what was already said.
+- When many taps change at once, or the sheet can't be read, nothing on the TV changes until a person says so.
 
 This repository may be public, so keg costs are printed on the screen but never saved to the file.
 suggest is the price for 5 / 8 / 13 / 16 / 32 oz. Staff see it; guests don't until staff save it.
@@ -17,8 +25,11 @@ import json
 import os
 import re
 import sys
+import subprocess
 import tempfile
 import time
+import urllib.request
+from datetime import date, datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -31,7 +42,14 @@ TAPS = [str(n) for n in range(1, 33)] + list("ABCDEFG")
 HAPPY = "$6 'til 6"
 GREEN, ORANGE = {"00B050"}, {"ED7D31", "FF9900"}  # not delivered yet; happy hour beer
 COST = re.compile(r"[-\u2013\s]*(?:(50\s*L|1/\d\s*bbl)\b[\s-]*)?\$\s*(\d+(?:\.\d+)?)", re.I)
-DATE = re.compile(r"[-\u2013\s]*\b\d{1,2}/\d{1,2}\s*$")
+DATE = re.compile(r"[-\u2013\s]*\b(\d{1,2})/(\d{1,2})(?:/(?:20)?\d\d)?\s*$")
+RED = {"FF0000"}  # how the staff write the tapped date
+LIVE = "https://ctbeerlist.vercel.app/api/board"
+MOST_OFF, MOST_BLANK, MOST_CHANGED = 5, 5, 12  # more than this in one go looks like a mistake
+
+
+class Stop(Exception):
+    """The sheet looks wrong. Nothing on the TV may change until a person has looked."""
 
 
 def load():
@@ -41,13 +59,16 @@ def load():
         return json.load(handle)
 
 
-def save(data):
-    data["made"] = max(int(time.time()), data["made"] + 1)
+def save(data, same=False):
+    """same: nothing changed for the TV, so the app doesn't need to follow this version."""
+    if not same:
+        data["made"] = max(int(time.time()), data["made"] + 1)
     data["taps"] = {t: data["taps"][t] for t in TAPS if t in data["taps"]}
     lines = ",\n".join("  %s: %s" % (json.dumps(t), json.dumps(e, ensure_ascii=False)) for t, e in data["taps"].items())
+    extra = "".join(' "%s": %s,\n' % (k, json.dumps(data[k], ensure_ascii=False)) for k in ("stopped", "notes") if data.get(k))
     with open(FILE, "w", encoding="utf-8") as handle:
-        handle.write('{\n "tapsheet": 1,\n "made": %d,\n "sheet_changed": %s,\n "taps": {\n%s\n }\n}\n'
-                     % (data["made"], json.dumps(data["sheet_changed"]), lines))
+        handle.write('{\n "tapsheet": 1,\n "made": %d,\n "sheet_changed": %s,\n%s "taps": {\n%s\n }\n}\n'
+                     % (data["made"], json.dumps(data["sheet_changed"]), extra, lines))
 
 
 def rgb(font):
@@ -68,15 +89,44 @@ def seen_color(cell):
     return max(letters, key=letters.get) if any(letters.values()) else rgb(cell.font)
 
 
+def today():
+    """In San Diego, without needing a time zone list. An hour off in summer doesn't matter here."""
+    return (datetime.now(timezone.utc) - timedelta(hours=8)).date()
+
+
+def tapped(cell, raw, now=None):
+    """What the date at the end of a line says: "yes" it was tapped, "later", "odd", or "" for no date."""
+    found = DATE.search(raw)
+    if not found:
+        return ""
+    now, month, day = now or today(), int(found[1]), int(found[2])
+    if found[0].strip(" -\u2013") in ("1/2", "1/4", "1/6"):  # also keg sizes, so believe it only in red
+        parts = cell.value if isinstance(cell.value, list) else []
+        if not any(hasattr(p, "font") and rgb(p.font) in RED and DATE.search(" " + str(p)) for p in parts):
+            return ""
+    near = []
+    for year in (now.year - 1, now.year, now.year + 1):
+        try:
+            near.append(date(year, month, day))
+        except ValueError:
+            pass
+    if not near:
+        return "odd"
+    return "later" if min(near, key=lambda d: abs((d - now).days)) > now + timedelta(days=1) else "yes"
+
+
 def lines_of(path):
-    """{tap: (line without costs or dates, the color people see, cost note)}"""
+    """{tap: (line without costs or dates, the color people see, cost note, what its tapped date says)}"""
     import openpyxl
-    book = openpyxl.load_workbook(path, rich_text=True)  # keeps the color of each word
+    try:
+        book = openpyxl.load_workbook(path, rich_text=True)  # keeps the color of each word
+    except Exception as err:
+        raise Stop("the file can't be opened as a spreadsheet (%s)." % type(err).__name__)
     if "Draft Inventory" not in book.sheetnames:
-        sys.exit("STOP: there is no Draft Inventory tab. Nothing was changed.")
+        raise Stop("there is no Draft Inventory tab.")
     page = book["Draft Inventory"]
     if plain(str(page["B1"].value or "")) != "tap" or plain(str(page["D1"].value or "")) != "on tap":
-        sys.exit("STOP: the TAP and ON-TAP columns have moved. Nothing was changed.")
+        raise Stop("the TAP and ON-TAP columns have moved.")
     out = {}
     for row in range(2, 80):
         label = str(page.cell(row, 2).value or "").strip()
@@ -90,10 +140,11 @@ def lines_of(path):
         cost = COST.search(raw)
         line = COST.sub(" ", raw)
         line = DATE.sub("", " ".join(line.split())).strip(" -\u2013|")
-        out[tap] = (line, color, "%s keg, $%s" % (cost.group(1) or "full-size", cost.group(2)) if cost else "no cost given")
+        out[tap] = (line, color, "%s keg, $%s" % (cost.group(1) or "full-size", cost.group(2)) if cost else "no cost given",
+                    tapped(cell, raw))
     missing = [t for t in TAPS if t not in out]
     if missing:
-        sys.exit("STOP: couldn't find tap %s. Nothing was changed." % ", ".join(missing))
+        raise Stop("couldn't find tap %s." % ", ".join(missing))
     return out
 
 
@@ -143,23 +194,70 @@ class Finder:
                 "abv": abv.group(1) if abv else ""}, False
 
 
+NO_ABV = "has no ABV. Copy it from the keg"
+HELD = "can't be matched to a beer. The TV was left alone. Check the spelling, or type the beer on the staff page"
+
+
+def note(line, color, when):
+    """What a person should look at on this tap, or nothing."""
+    if not line:
+        return "blank on the sheet. Type the beer, or OPEN. The TV was left alone"
+    if plain(line) == "open":
+        return ""
+    if color in GREEN:
+        return {"yes": "has a tapped date but is still green. The TV shows it as pouring. If that's right, make the text black",
+                "later": "is green with a date that hasn't come yet. The TV was left alone",
+                "odd": "is green and its date isn't a real date. The TV was left alone",
+                }.get(when, "is green, so not here yet, and has no tapped date. The TV was left alone")
+    return {"yes": "", "later": "is on the TV, but its tapped date hasn't come yet",
+            "odd": "is on the TV, but its tapped date isn't a real date"}.get(when, "is on the TV, but has no tapped date")
+
+
+def halt(data, changed, why):
+    """Remember why the sheet was refused, so it is reported once and not every two hours."""
+    before = data.get("stopped", {})
+    again = before.get("why") == why
+    if not again:
+        data["stopped"] = {"changed": changed, "why": why}
+        save(data, same=True)
+    sys.exit("STOP%s: %s Nothing on the TV was changed." % (" (already reported)" if again else "", why))
+
+
 def read(path, changed, force):
-    data, lines, finder = load(), lines_of(path), None
-    old, taps, report = data["taps"], {}, []
+    data = load()
+    try:
+        lines = lines_of(path)
+        old = data["taps"]
+        busy = [t for t in TAPS if old.get(t) and plain(old[t]["on"]) not in ("", "open")]
+        off = [t for t in busy if plain(lines[t][0]) == "open"]
+        blank = [t for t in busy if not lines[t][0]]
+        moved = [t for t in TAPS if old.get(t) and old[t]["on"] != lines[t][0]]
+        if not force:
+            for taps, most, what in ((off, MOST_OFF, "went OPEN"), (blank, MOST_BLANK, "went blank"), (moved, MOST_CHANGED, "changed")):
+                if len(taps) > most:
+                    raise Stop("%d taps %s at once, which looks like a mistake: %s." % (len(taps), what, ", ".join(taps)))
+    except Stop as err:
+        halt(data, changed, str(err))
+    finder, taps, report = None, {}, []
+    notes = {t: n for t in TAPS for n in [note(lines[t][0], lines[t][1], lines[t][3])] if n}
     for tap in TAPS:
-        line, color, cost = lines[tap]
+        line, color, cost, when = lines[tap]
         was = old.get(tap)
         tag = HAPPY if tap.isalpha() or color in ORANGE else ""
-        if was and was["on"] == line and bool(was.get("wait")) == (color in GREEN) \
+        waiting = not line or color in GREEN and when != "yes" and plain(line) != "open"
+        if was and was["on"] == line and was.get("held") and not waiting:
+            taps[tap] = was
+            continue
+        if was and was["on"] == line and not was.get("held") and bool(was.get("wait")) == waiting \
                 and (not was.get("beer") or was["beer"].get("tag", "") == tag):
             taps[tap] = was
             continue
         if plain(line) == "open":
             taps[tap] = {"on": "OPEN", "beer": None}
             report.append("%s: now OPEN" % tap)
-        elif not line or color in GREEN:
+        elif waiting:
             taps[tap] = {"on": line, "beer": None, "wait": True}
-            report.append("%s: %s. Left alone." % (tap, "blank on the sheet" if not line else "green, so not delivered yet: " + line))
+            report.append("%s: %s. Left alone." % (tap, "blank on the sheet" if not line else "green, so not here yet: " + line))
         else:
             if was and was.get("beer") and was["on"] == line:
                 beer, sure = dict(was["beer"]), not was.get("check")  # only the color changed
@@ -171,21 +269,33 @@ def read(path, changed, force):
             report.append("%s: %s  (%s)\n     %s %s | %s | %s | %s%%" % (
                 tap, line, cost, "matched:" if sure else "CHECK THIS, best guess:", beer["name"] or "?", beer["maker"] or "?",
                 beer["style"] or "no style", beer["abv"] or "?"))
-    emptied = [t for t in TAPS if old.get(t, {}).get("beer") and not taps[t].get("beer") and not taps[t].get("wait")]
-    if len(emptied) > 10 and not force:
-        sys.exit("STOP: %d taps went OPEN at once, which looks like a mistake. Nothing was changed. "
-                 "If it's right, add --force." % len(emptied))
-    if taps == old:
+    if taps == old and not data.get("stopped") and notes == {t: n for t, n in data.get("notes", {}).items() if n != NO_ABV and n != HELD}:
         print("No tap changed. Nothing to publish.")
         return
-    data.update(taps=taps, sheet_changed=changed or data["sheet_changed"])
+    same = taps == old  # only the notes are new, so the app has nothing to do
+    kept = {t: n for t, n in data.get("notes", {}).items() if n in (NO_ABV, HELD) and taps[t] == old.get(t)}
+    data.update(taps=taps, notes={**kept, **notes}, sheet_changed=changed or data["sheet_changed"])
+    data.pop("stopped", None)
+    save(data, same)
+    print("%d taps changed:\n%s" % (len(report), "\n".join(report)) if report else "No tap changed, but the notes did. Go on to --check and publish.")
+
+
+def hold(tap):
+    data = load()
+    entry = data["taps"].get(tap)
+    if not entry or not entry.get("check"):
+        sys.exit("Tap %s isn't waiting for a decision." % tap)
+    data["taps"][tap] = {"on": entry["on"], "beer": None, "wait": True, "held": True}
     save(data)
-    print("%d taps changed:\n%s" % (len(report), "\n".join(report)))
+    print("Tap %s: the TV keeps what it has until the sheet's line changes." % tap)
 
 
 def settle(tap, pairs):
     data = load()
     entry = data["taps"].get(tap)
+    if entry and entry.pop("held", None):  # somebody worked it out after all
+        entry.pop("wait", None)
+        entry["beer"] = {"name": "", "maker": "", "style": "", "abv": "", **({"tag": HAPPY} if tap.isalpha() else {})}
     if not entry or not entry.get("beer"):
         sys.exit("Tap %s has no beer on the sheet." % tap)
     for pair in pairs:
@@ -206,8 +316,25 @@ def settle(tap, pairs):
     print("Tap %s: %s" % (tap, json.dumps(entry["beer"], ensure_ascii=False)))
 
 
+def published():
+    """The file as it was last published, to tell new notes from ones a person has already been given."""
+    try:
+        return json.loads(subprocess.run(["git", "show", "HEAD:tapsheet.json"], cwd=HERE, capture_output=True, check=True).stdout)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return {"taps": {}}
+
+
 def check():
     data, bad = load(), []
+    notes = {t: n for t, n in data.get("notes", {}).items() if n not in (NO_ABV, HELD)}
+    for tap, entry in data["taps"].items():
+        if entry.get("held"):
+            notes[tap] = HELD
+        elif entry.get("beer") and not entry["beer"].get("abv") and not entry.get("check"):
+            notes.setdefault(tap, NO_ABV)
+    if notes != data.get("notes", {}):
+        data["notes"] = notes
+        save(data, same=True)
     with open(FILE, encoding="utf-8") as handle:
         if "$" in handle.read().replace(json.dumps(HAPPY)[1:-1], ""):
             bad.append("There is a dollar amount in the file. Keg costs must not be published.")
@@ -219,15 +346,48 @@ def check():
     os.environ.pop("VERCEL_ENV", None)
     if not server.App(tempfile.mkdtemp(), 0).sheet:
         bad.append("The app can't read the file.")
-    for tap, entry in data["taps"].items():
-        if entry.get("beer") and not entry["beer"].get("abv"):
-            print("Note: no ABV for tap %s, %s" % (tap, entry["beer"]["name"]))
+    last = published()
+    fresh = [t for t in TAPS if t in notes and not (last.get("notes", {}).get(t) == notes[t]
+                                                    and last["taps"].get(t, {}).get("on") == data["taps"][t]["on"])]
+    if fresh:
+        print("NEW, TELL A PERSON:\n" + "\n".join("  Tap %s, %s: %s." % (t, data["taps"][t]["on"] or "no beer", notes[t]) for t in fresh))
+    if len(notes) > len(fresh):
+        print("Already told, don't repeat: tap " + ", ".join(t for t in TAPS if t in notes and t not in fresh))
     if bad:
         sys.exit("NOT READY\n" + "\n".join(bad))
     print("READY: %d beers, %d open, %d left alone" % (
         sum(bool(e.get("beer")) for e in data["taps"].values()),
         sum(not e.get("beer") and not e.get("wait") for e in data["taps"].values()),
         sum(bool(e.get("wait")) for e in data["taps"].values())))
+
+
+def live(taps):
+    """Is the TV showing what the sheet says? Give the taps that just changed, to hear about their prices too."""
+    wanted, board, wrong = load()["taps"], {}, ["not read yet"]
+    for turn in range(16):  # a new version takes a minute or two to go up
+        if turn:
+            time.sleep(15)
+        try:
+            with urllib.request.urlopen(LIVE, timeout=20) as reply:
+                board = {b["tap"]: b for b in json.load(reply)["beers"]}
+        except (OSError, ValueError, KeyError) as err:
+            wrong = ["the TV page didn't answer (%s)" % type(err).__name__]
+            continue
+        wrong = ["tap %s should be %s and the TV has %s" % (t, (e["beer"] or {}).get("name", "OPEN"), board.get(t, {}).get("name", "nothing"))
+                 for t, e in wanted.items() if t in taps and not e.get("wait") and not e.get("check")
+                 and plain((e["beer"] or {}).get("name")) != plain(board.get(t, {}).get("name"))]
+        if not wrong:
+            break
+    others = [t for t, e in wanted.items() if t not in taps and not e.get("wait") and not e.get("check") and bool(e["beer"]) != (t in board)]
+    if others:
+        print("Different from the sheet, which is fine if staff changed it on a phone: tap " + ", ".join(others))
+    for tap in taps:
+        beer = board.get(tap)
+        if beer and not any(beer["prices"].values()):
+            print("No prices on tap %s, %s. Suggested: %s" % (tap, beer["name"], json.dumps((wanted[tap].get("beer") or {}).get("suggest") or "none")))
+    if wrong:
+        sys.exit("NOT ON THE TV: " + "; ".join(wrong))
+    print("ON THE TV: %d beers%s" % (len(board), ", with tap %s as the sheet says" % ", ".join(taps) if taps else ""))
 
 
 def main():
@@ -237,6 +397,10 @@ def main():
             check()
         elif args[:1] == ["--set"] and len(args) > 2:
             settle(args[1].upper(), args[2:])
+        elif args[:1] == ["--hold"] and len(args) == 2:
+            hold(args[1].upper())
+        elif args[:1] == ["--live"]:
+            live([t for t in (a.upper().strip(",") for a in args[1:]) if t in TAPS])
         elif args and not args[0].startswith("-"):
             changed = next((a.split("=", 1)[1] for a in args[1:] if a.startswith("--changed=")), "")
             read(args[0], changed, "--force" in args)
