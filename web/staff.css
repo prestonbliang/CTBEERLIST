@@ -61,12 +61,12 @@ dialog::backdrop{background:#10302bcc}
 .stack button{width:100%}
 fieldset{border:0;margin:0 0 20px;padding:0;min-width:0}
 legend{font-size:20px;font-weight:700;padding:0;margin-bottom:8px}
-.prices{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.prices{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .prices label{text-align:center;font-size:15px;line-height:1.2;color:var(--ink);display:flex;flex-direction:column;justify-content:flex-end}
-.prices input{text-align:center;padding:8px 4px;font-size:22px;font-weight:700}
+.prices input{text-align:center;padding:8px 2px;font-size:19px;font-weight:700}
 .cup{height:44px;margin:0 auto 2px}
 .cup path{fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px}
 .chips button{min-height:46px;padding:6px 14px;font-weight:500;font-size:16px}
 .keys{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
 .keys button{min-height:48px;padding:0;font:700 22px/1 Barlow,sans-serif}
@@ -81,6 +81,13 @@ summary{padding:14px 0;font-weight:600;cursor:pointer;min-height:52px}
 .upload{display:inline-flex;align-items:center;min-height:52px;padding:10px 18px;border:2px solid var(--edge);border-radius:10px;background:#fff;font-weight:600;cursor:pointer}
 .upload input{position:absolute;width:1px;height:1px;min-height:0;opacity:0;padding:0}
 .upload:focus-within{outline:3px solid #d9822b;outline-offset:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.two>*{justify-content:center;text-align:center}
+#shelf{margin-top:24px}
+.taglet{display:inline-block!important;margin-right:8px;padding:0 6px;border-radius:4px;background:#ff8a2b;color:#000!important;font-weight:700}
+.chips button[aria-pressed=true]{background:var(--act);border-color:var(--act);color:#fff}
+.start{background:var(--card);border:2px solid var(--act);border-radius:10px;padding:16px;margin-bottom:16px}
+.start p{margin-bottom:14px}
 .suggest button{display:block;width:100%;text-align:left;border-width:1px;font-weight:400;margin:-4px 0 8px}
 .base{position:sticky;bottom:0;background:var(--paper);padding:10px 0 4px}
 
@@ -100,12 +107,17 @@ nav button[aria-current=page]{color:var(--ink);border-top-color:var(--act)}
 .check input{width:28px;height:28px;min-height:0;margin:0;accent-color:var(--act)}
 .dock{position:sticky;bottom:64px;padding:12px 0;background:var(--paper);margin-top:20px}
 .address{font-size:22px;font-weight:700;overflow-wrap:anywhere}
-#sign{background:#fff;border:1px solid var(--line);padding:20px;text-align:center;margin-bottom:12px}
-#sign svg{width:200px;height:200px}
+#sign,#guest{background:#fff;border:1px solid var(--line);padding:20px;text-align:center;margin-bottom:12px}
+#sign svg,#guest svg{width:200px;height:200px}
 .signhead{font-size:24px;font-weight:700}
 #toast{position:fixed;left:16px;right:16px;bottom:80px;z-index:4;max-width:608px;margin:0 auto;display:none;align-items:center;justify-content:space-between;gap:12px;background:var(--ink);color:#fff;border-radius:10px;padding:10px 16px;min-height:60px;font-weight:600}
 #toast.on{display:flex}
 #toast.wrong{background:var(--bad)}
+#sign ol{display:inline-block;text-align:left;margin:8px 0 0;padding-left:1.3em}
 #toast button{background:none;border-color:#fff;color:#fff;min-height:44px}
-@media print{body *{visibility:hidden}#sign,#sign *{visibility:visible}#sign{position:absolute;top:0;left:0;right:0;border:0;padding-top:20mm}#sign svg{width:100mm;height:100mm}.signhead{font-size:32pt}#sign p{font-size:18pt}.signhead{font-size:32pt!important}nav,#toast{display:none!important}}
+.wait{opacity:.5;pointer-events:none}
+/* Only the sign being printed goes on the paper. */
+@media print{nav,#toast,#paper,#setup>*{display:none!important}body{background:#fff}
+ .print-sign #setup>#sign,.print-guest #setup>#guest{display:block!important;border:0;padding-top:15mm}
+ #sign svg,#guest svg{width:100mm;height:100mm}#sign p,#guest p,#sign li{font-size:18pt}#sign .signhead,#guest .signhead{font-size:32pt}}
 .spot{display:flex;align-items:center;gap:12px;margin:-4px 0 12px;font-size:16px;color:var(--soft)}

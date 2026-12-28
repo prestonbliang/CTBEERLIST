@@ -21,6 +21,13 @@
   <div id="taps"></div>
  </main>
 
+ <main id="bottles" hidden>
+  <h1>Bottles and cans</h1>
+  <p>These show on the website menu. To put them on the TV as well, turn that on under Look.</p>
+  <button id="addbottle" class="go">Add a bottle or can</button>
+  <div id="shelf"></div>
+ </main>
+
  <main id="look" hidden>
   <div id="screen"><iframe id="tv" title="Preview of the TV" tabindex="-1"></iframe></div>
   <h2>Colors</h2><div id="themes" class="swatches" role="group" aria-label="Colors"></div>
@@ -42,8 +49,21 @@
   <p>Open this in the web browser on the TV:</p><p class="address" id="tvaddress"></p>
   <h2>Sign for staff</h2>
   <p>Staff scan this with a phone camera to open this page. No PIN needed, so keep it behind the bar.</p>
-  <div id="sign"><p class="signhead">Change the beer list</p><div id="qr"></div><p id="signhow"></p></div>
+  <div id="sign"><p class="signhead">Change the beer list</p><div id="qr"></div><p id="signhow"></p><ol><li>Touch the tap that ran out.</li><li>Touch <b>Swap for a new beer</b>.</li><li>Type the beer's name and pick it.</li><li>Check the prices, then <b>Put it on the TV</b>.</li></ol></div>
   <button id="print">Print the sign</button>
+  <h2>Menu for guests</h2>
+  <p>Guests can read the list here on their own phones. They can't change it.</p>
+  <p class="address"><a id="menulink" target="_blank" rel="noreferrer"></a></p>
+  <div id="guest"><p class="signhead">See what's on tap</p><div id="guestqr"></div><p>Scan with your phone camera.</p></div>
+  <div class="two"><button id="printguest">Print this sign for tables</button><button id="printmenu">Print the whole list</button></div>
+  <h2>Put the menu on your website</h2>
+  <p>In the website editor, add an <b>Embed a Site</b> element (or click the old menu's box) and give it this address. It updates by itself from then on.</p>
+  <p class="address" id="embed"></p>
+  <button id="copyembed">Copy the address</button>
+  <h2>Backup</h2>
+  <p>Saves the whole list, prices, look and pictures in one file. Use it to move to a new address or to go back. The staff code and lookup keys aren't in it.</p>
+  <div class="two"><button id="backup">Save a backup</button><label class="upload" id="restorebox">Load a backup<input type="file" id="restore" accept=".json,application/json"></label></div>
+  <p id="backupnote" role="status"></p>
   <h2>Beer lookup</h2>
   <p id="keystate"></p>
   <label class="field">Catalog.beer key<input id="key" autocomplete="off" spellcheck="false" placeholder="Paste the key here"></label>
@@ -67,7 +87,7 @@
   <p class="fine">Beer details come from <a href="https://catalog.beer" rel="noreferrer">Catalog.beer</a> (CC BY 4.0), the California ABC Product Data Project by Matthew T. Cole, and the Kansas and Colorado Departments of Revenue. Brewery list from Open Brewery DB.</p>
  </main>
 
- <nav aria-label="Pages"><button data-page="beers">Beers</button><button data-page="look">Look</button><button data-page="setup">Setup</button></nav>
+ <nav aria-label="Pages"><button data-page="beers">Taps</button><button data-page="bottles">Bottles</button><button data-page="look">Look</button><button data-page="setup">Setup</button></nav>
 </div>
 
 <dialog id="sheet" aria-labelledby="sheetname"></dialog>

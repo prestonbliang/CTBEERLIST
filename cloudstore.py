@@ -12,7 +12,6 @@ import re
 import threading
 import urllib.error
 import urllib.request
-import uuid
 
 URL = os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL") or ""
 TOKEN = os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN") or ""
@@ -30,9 +29,9 @@ return 1
 
 
 class CloudStore:
-    def __init__(self, problem, blank, image_name, code_length):
+    def __init__(self, problem, blank, image_name, code_length, upgrade, finish):
         self.problem, self.blank, self.image_name = problem, blank, image_name
-        self.code_length = code_length
+        self.code_length, self.upgrade, self.finish = code_length, upgrade, finish
         self.lock = threading.RLock()
         self.data, self.kept = None, set()
 
@@ -58,8 +57,11 @@ class CloudStore:
             if rev is None:
                 self.start()
             elif self.data is None or str(self.data["rev"]) != str(rev):
-                self.data = json.loads(self.ask("GET", PREFIX + "list"))
+                self.load()
             self.follow_code()
+
+    def load(self):
+        self.data = self.upgrade(json.loads(self.ask("GET", PREFIX + "list")))
 
     def code(self):
         return re.sub(r"\D", "", os.environ.get("STAFF_CODE", ""))
@@ -71,7 +73,7 @@ class CloudStore:
         fresh = self.blank(self.code())
         fresh["code_from"] = self.stamp()
         self.put("", fresh)
-        self.data = json.loads(self.ask("GET", PREFIX + "list"))
+        self.load()
 
     def stamp(self):
         return hashlib.sha256(self.code().encode()).hexdigest()
@@ -90,18 +92,14 @@ class CloudStore:
         with self.lock:
             for _ in range(6):
                 fresh = copy.deepcopy(self.data)
-                before = {"beers": self.data["beers"], "past": self.data["past"]}
                 result = work(fresh)
-                fresh["rev"] += 1
-                undo = ""
-                if undoable:
-                    fresh["undo"] = uuid.uuid4().hex
-                    undo = json.dumps({"id": fresh["undo"], **before}, ensure_ascii=False)
+                step = self.finish(self.data, fresh, undoable)
+                undo = json.dumps(step, ensure_ascii=False) if step else ""
                 self.keep_used(fresh)
                 if self.put(self.data["rev"], fresh, undo):
                     self.data = fresh
                     return result
-                self.data = json.loads(self.ask("GET", PREFIX + "list"))
+                self.load()
         raise self.problem("Someone else is changing the list. Try again.", 409)
 
     def undo_step(self, step_id):
@@ -119,7 +117,7 @@ class CloudStore:
 
     def keep_used(self, data):
         used = set(data["logos"].values()) | {data["look"].get("logo"), data["look"].get("photo")}
-        used |= {b.get("logo") for b in data["beers"] + data["past"]}
+        used |= {b.get("logo") for b in data["beers"] + data["past"] + data["bottles"]}
         for name in used - self.kept - {"", "none", None}:
             self.ask("PERSIST", PREFIX + "img:" + name)
             self.kept.add(name)

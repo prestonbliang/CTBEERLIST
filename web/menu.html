@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beer list</title>
+<link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/menu.css">
+</head><body>
+<header id="top"><img id="logo" alt="" hidden><h1 id="title"></h1></header>
+<div id="tabs" role="tablist" aria-label="Lists">
+ <button role="tab" id="tab-draft" aria-controls="draft">On draft</button><button role="tab" id="tab-bottles" aria-controls="bottles">Bottles and cans</button>
+</div>
+<main>
+ <p id="note"></p>
+ <section id="draft" role="tabpanel" aria-labelledby="tab-draft"></section>
+ <section id="bottles" role="tabpanel" aria-labelledby="tab-bottles" hidden></section>
+ <p id="foot"></p>
+</main>
+<script src="/menu.js"></script></body></html>

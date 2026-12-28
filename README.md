@@ -1,6 +1,20 @@
 # Tapboard
 
-A beer list for the restaurant TV. Staff change it from their phones.
+A beer list for the restaurant TV, the website and guests' phones. Staff change it once, from a phone.
+
+| Page | Address | Who it's for |
+| --- | --- | --- |
+| TV | `/` | The TV's web browser |
+| Staff | `/staff` | Whoever changes kegs. Needs the staff code or the sign |
+| Menu | `/menu` | Guests, the restaurant's website, and printing. Read only |
+
+## Replacing Untappd's Digital Menu
+
+1. Open the staff page and press **Load those 34 beers**. That's the restaurant's own list from its website on December 24, 2026, in `starter.json`: taps, prices, glasses, the $6 'til 6 labels, and two bottles. Logos fill in by themselves over the next minute.
+2. Fix whatever has changed since. The website showed One Louder with no tap number, between 4 and 6, so it's on tap 5 here. 7th Anniversary IPA and Pucker Up, Pumpkin had no ABV.
+3. Open the TV address on the TV.
+4. In the Wix editor, open the Drinks page and click the box holding the Untappd list. If it asks for a website address, replace it with your `/menu` address. If it asks for code, delete that box and add **Embed Code > Embed a Site** in its place, then enter the address. Do the same in the mobile editor, then publish.
+5. Run both for a week, then cancel Untappd.
 
 ## Try it free on Vercel
 
@@ -19,18 +33,18 @@ The TV address is the project's address on its own. On Vercel the TV checks for 
 Nothing runs at the restaurant except the TV's web browser. These steps use Render, about $7.25 a month in December 2026.
 
 1. Put the contents of this folder in a **private** GitHub repository, with `render.yaml` at the top level.
-2. In Render, choose **New > Blueprint** and pick that repository. It reads `render.yaml`, which sets up the app and a 1 GB disk for the list and pictures.
+2. Open https://dashboard.render.com/blueprint/new?repo=https://github.com/prestonbliang/CTBEERLIST and sign in with GitHub. It reads `render.yaml`, which sets up the app and a 1 GB disk for the list and pictures.
 3. When it's live, open the service's **Logs**. They show the TV address, the staff address and a 16-number staff code. Treat the code like a password.
 4. Open the staff address, enter the code, and go to **Setup**.
-5. Turn on beer lookup. Make a free account at https://catalog.beer, create an API key, and paste it in.
+5. Moving from Vercel? On the old staff page use **Setup > Save a backup**, then **Load a backup** on this one. Otherwise follow "Replacing Untappd's Digital Menu" above.
 6. Print the sign and put it behind the bar. Scanning it signs staff in.
 7. Open the TV address in the TV's web browser, full screen. Turn off the sleep timer and screensaver.
 
-To use your own address, such as beers.commontheorysd.com: in Render, open the service's **Settings > Custom Domains**, add it, then create the DNS record Render shows you where the domain's DNS is managed (for a Wix domain, **Domains > Manage DNS Records**). Once it verifies, add an environment variable `TAPBOARD_URL` with `https://beers.commontheorysd.com`, so the QR sign uses it, and print the sign again.
+To use your own address, such as beers.commontheorysd.com: in Render, open the service's **Settings > Custom Domains**, add it, then create the DNS record Render shows you where the domain's DNS is managed (for a Wix domain, **Domains > Manage DNS Records**). Once it verifies, add an environment variable `TAPBOARD_URL` with `https://beers.commontheorysd.com`, so the QR signs use it, print them again, and change the TV and Wix to the new address.
 
 To use another host, it needs Python 3.8+, a disk that survives restarts, HTTPS and exactly one running copy. Set `TAPBOARD_URL` to the https address and `TAPBOARD_DATA` to a folder on that disk.
 
-If the restaurant's internet drops, a TV that is already showing the list keeps showing it. A TV that is restarted during an outage can't load the page until the internet is back.
+If the restaurant's internet drops, the TV keeps showing the last list, even if it's switched off and on again, and says so in small print after three minutes. This needs a TV browser from about 2018 or later that has opened the page once.
 
 ## Option 2: run it at the restaurant
 
@@ -51,15 +65,17 @@ Don't open this version to the internet or the guest network. Use option 1 for t
 - **A keg runs out:** touch the tap, touch *Swap for a new beer*, type the name, touch the beer, check the prices, touch *Put it on the TV*.
 - **Nothing to replace it:** touch the tap, then *Keg is empty, take it off*.
 - **A mistake:** touch *Undo*.
+- **Bottles and cans:** the *Bottles* page works the same way. They show on the menu page; to add them to the TV, turn on *Look > Bottles and cans*.
+- **A label such as "$6 'til 6" or "Last keg":** touch the tap, then *Change details, label or logo*.
 
 ## Good to know
 
 - Search uses `beers.csv` and `more.csv`, lists built into the app, so it's instant and uses no lookups. See below.
 - Beers that aren't on that list can be searched online (slower), or typed in once. The app remembers them.
-- There are no ratings in the data, so type those in under *Change details, rating or logo*.
+- There are no ratings in the data, so type those in under *Change details, label or logo*.
 - Logos come from the brewery's own website. If one is wrong or missing, pick another or add a photo.
-- To back up, copy the `data` folder. It holds the list, pictures, PIN and lookup key, so keep it private.
-- Container sizes are set near the top of `server.py`, in `POURS`.
+- To back up, use **Setup > Save a backup**. Render also keeps daily snapshots of the disk for a week.
+- Glass sizes are set near the top of `server.py`, in `POURS`: 5, 8, 13, 16 and 32 oz. On the TV, 13 oz prices share the pint column and say so.
 - The TV page is public when hosted online, like a menu. Only someone with the code or the sign can change it.
 
 ## The built-in beer list
@@ -81,7 +97,7 @@ Don't open this version to the internet or the guest network. Use option 1 for t
 
 It writes `more.csv`. Commit and push it. Run it again every month for new releases. When no list has an ABV the app says "ABV not on file" and staff copy it from the keg once. It never guesses.
 
-The California files are shared "for research, teaching, and other public-interest uses". Before relying on them for the business, email the author through that page. The records underneath are the state's own: https://priceposting.abc.ca.gov/publicPricePosts
+The California files are shared "for research, teaching, and other public-interest uses". Matthew T. Cole agreed in December 2026 to their use in this restaurant's beer list. Keep his reply, and keep his credit on the staff page. Ask him again before using the files for anything else, such as selling this app to other restaurants. The records underneath are the state's own: https://priceposting.abc.ca.gov/publicPricePosts
 
 ## Beers that aren't on the list (free)
 
@@ -99,4 +115,4 @@ Each lookup costs roughly 2 to 4 cents, and only when someone presses the button
 
 ## Credits
 
-Beer details: Catalog.beer, CC BY 4.0; Cole, Matthew T., California ABC Product Data Project (cleaned California Department of Alcoholic Beverage Control price postings); Kansas and Colorado Departments of Revenue active brands. Brewery list: Open Brewery DB, MIT. Fonts: Anton, Barlow Condensed, Kalam and Zilla Slab, SIL Open Font License. QR code: qrcode-generator by Kazuhiko Arase, MIT. License texts are in `licenses`. Beer and brewery names and logos belong to their owners.
+Beer details: Catalog.beer, CC BY 4.0; Cole, Matthew T., California ABC Product Data Project (cleaned California Department of Alcoholic Beverage Control price postings); Kansas and Colorado Departments of Revenue active brands. Brewery list: Open Brewery DB, MIT. Fonts: Anton, Barlow Condensed, Kalam, Piedra and Zilla Slab, SIL Open Font License. QR code: qrcode-generator by Kazuhiko Arase, MIT. License texts are in `licenses`. Beer and brewery names and logos belong to their owners.

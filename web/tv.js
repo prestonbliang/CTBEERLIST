@@ -1,7 +1,8 @@
 /* The TV page. Written in older JavaScript on purpose: TV browsers lag behind. */
 (function(){
  var FILL={straw:'#f3dd7c',gold:'#eebb3c',hazy:'#f2a93b',amber:'#d9822b',copper:'#b9562a',red:'#c23a4b',brown:'#7a4526',black:'#1d1210'};
- var FACES={clean:['Barlow','Barlow'],slab:['Zilla','Zilla'],chalk:['Kalam','Kalam'],poster:['Anton','Barlow']};
+ var FACES={clean:['Barlow','Barlow','Barlow'],slab:['Zilla','Zilla','Zilla'],chalk:['Kalam','Kalam','Kalam'],
+  poster:['Anton','Anton','Barlow'],carved:['Piedra','Barlow','Barlow']}; /* heading, beer names, the rest */;
  var POLL=4000,PAGE=12000,NS='http://www.w3.org/2000/svg';
  var preview=location.search==='?preview',board=null,seen='',page=0,pages=1,version='';
  function $(id){return document.getElementById(id)}
@@ -32,13 +33,25 @@
   img.onload=function(){suit(m,img)};img.onerror=function(){pour(m,beer.color)};
   img.src='/img/'+beer.logo;m.appendChild(img);return m}
 
- /* The four containers, drawn to one scale so a bigger pour looks bigger. */
+ /* The containers, drawn to one scale so a bigger pour looks bigger. */
  var CUPS={taster:'M12 40 L10.5 26 L21.5 26 L20 40 Z',tulip:'M11 40 L21 40 M16 40 L16 34 M10 20 C8 34 24 34 22 20 Z',
+  goblet:'M10 40 L22 40 M16 40 L16 33 M8 14 C5 37 27 37 24 14 Z',
   pint:'M10 40 L7 10 L25 10 L22 40 Z',stein:'M5 40 L5 5 L21 5 L21 40 Z M21 13 L27 13 L27 31 L21 31 M10 12 L10 33 M16 12 L16 33'};
  function cup(shape){
   var s=document.createElementNS(NS,'svg'),x=document.createElementNS(NS,'path');s.setAttribute('viewBox','0 0 32 42');s.setAttribute('class','cup');
   x.setAttribute('d',CUPS[shape]||CUPS.pint);s.appendChild(x);return s}
- function poured(list){return board.pours.filter(function(p){return list.some(function(b){return b.prices[p.id]})})}
+ function some(list,f){for(var i=0;i<list.length;i++)if(f(list[i]))return true;return false}
+ function poured(list){return board.pours.filter(function(p){return some(list,function(b){return b.prices[p.id]})})}
+ /* Strong beers come in a 13 oz glass instead of a pint. When no beer has both, they share a
+    column and the 13 oz prices say so, which leaves more room for the names. */
+ function columns(list){
+  var has=function(id){return some(list,function(b){return b.prices[id]})};
+  if(!has('p13')||!has('p16')||some(list,function(b){return b.prices.p13&&b.prices.p16}))return poured(list);
+  return poured(list).filter(function(p){return p.id!=='p13'})}
+ function price(beer,p,list){
+  var n=el('div','cost'),own=beer.prices[p.id],small=p.id==='p16'&&!own&&beer.prices.p13&&!some(list,function(q){return q.id==='p13'});
+  n.appendChild(el('span','',own||(small?beer.prices.p13:'')));if(small)n.appendChild(el('small','','13 oz'));
+  return n}
 
  /* How many columns and rows, and how many beers on each page. */
  function plan(n,cards,all){
@@ -54,6 +67,7 @@
   while(size>low&&(n.scrollWidth>n.clientWidth+1||n.scrollHeight>n.clientHeight+2)){size-=1;n.style.fontSize=size+'px'}}
  function facts(t,show){
   var s=el('div','sub'),bits=[];
+  if(show.tags&&t.tag)bits.push(el('span','tag',t.tag));
   if(show.styles&&t.style)bits.push(el('span','',t.style));
   if(show.abv&&t.abv)bits.push(el('b','',t.abv+'%'));
   if(show.ibu&&t.ibu)bits.push(el('span','',t.ibu+' IBU'));
@@ -64,22 +78,24 @@
   if(!board)return;
   var L=board.look,show=L.show,P=board.palette,root=document.documentElement.style,cards=L.layout==='cards',k,i,c,t,line;
   for(k in P)root.setProperty('--'+k,P[k]);
-  root.setProperty('--head',FACES[L.font][0]);root.setProperty('--body',FACES[L.font][1]);
+  var F=FACES[L.font]||FACES.clean;root.setProperty('--title',F[0]);root.setProperty('--head',F[1]);root.setProperty('--body',F[2]);
+  document.body.className=L.font;
   $('photo').style.backgroundImage=L.photo?'url(/img/'+L.photo+')':'none';
   $('shade').style.display=L.photo?'block':'none';
   $('mark').style.display=L.logo?'block':'none';if(L.logo)$('mark').src='/img/'+L.logo;
-  $('title').textContent=L.title;document.title=L.title||'On draft';
-  var list=board.beers,box=$('main');box.innerHTML='';
-  $('credit').textContent=board.credit?'Beer details from Catalog.beer, CC BY 4.0':'';
-  if(!list.length){
+  document.title=L.title||'On draft';
+  var list=board.beers,box=$('main'),shelf=stacked(board.bottles||[]);box.innerHTML='';foot();
+  $('title').textContent=L.title;
+  if(!list.length&&!shelf.length){
    $('msg').textContent=L.message;pages=1;var none=el('div','','Nothing on tap yet.');none.id='none';
    none.appendChild(el('br'));none.appendChild(document.createTextNode('Add beers at '));
    none.appendChild(el('b','',location.host+'/staff'));box.appendChild(none);return}
-  var G=plan(list.length,cards,L.fit==='all'),per=G.per,cols=G.cols,rows=G.rows,pours=show.prices?poured(list):[];
-  pages=G.pages;if(page>=pages)page=0;
+  var G=plan(list.length,cards,L.fit==='all'),per=G.per,cols=G.cols,rows=G.rows,pours=!show.prices?[]:cards?poured(list):columns(list),first=list.length?G.pages:0;
+  pages=first+shelf.length;if(page>=pages)page=0;
   $('msg').textContent=L.message;
   if(pages>1){if(L.message)$('msg').appendChild(el('br'));$('msg').appendChild(document.createTextNode('Page '+(page+1)+' of '+pages))}
   var shown=list.slice(page*per,page*per+per),W=box.clientWidth,H=box.clientHeight,wrap;
+  if(page>=first){$('title').textContent='Bottles and cans';wrap=drawShelf(shelf[page-first],W,H,show,root);box.appendChild(wrap);settle(box);return}
   if(cards){
    var w=Math.floor(W/cols),h=Math.floor(H/rows);
    root.setProperty('--u',Math.min(h*.33,w*.235,window.innerHeight*.17)+'px');
@@ -109,32 +125,84 @@
      what.appendChild(el('div',rh>u*1.35?'name two':'name',t.name));
      if(show.makers&&t.maker)what.appendChild(el('div','sub',t.maker));
      what.appendChild(facts(t,show));row.appendChild(what);
-     pours.forEach(function(p){row.appendChild(el('div','cost',t.prices[p.id]))});
+     pours.forEach(function(p){row.appendChild(price(t,p,pours))});
      col.appendChild(row)}
     wrap.appendChild(col)}}
-  box.appendChild(wrap);
-  var names=box.querySelectorAll('.name');for(i=0;i<names.length;i++)shrink(names[i],.66);
-  names=box.querySelectorAll('.row .cost');for(i=0;i<names.length;i++)shrink(names[i],.7);
+  box.appendChild(wrap);settle(box)}
+ function settle(box){
+  var i,names=box.querySelectorAll('.name');for(i=0;i<names.length;i++)shrink(names[i],.66);
+  names=box.querySelectorAll('.cost span');for(i=0;i<names.length;i++)shrink(names[i],.7);
   names=box.querySelectorAll('.sub');for(i=0;i<names.length;i++)shrink(names[i],.8)}
+
+ /* Bottles and cans: a page holds two columns of lines, and a heading never sits alone at the bottom. */
+ var LINES=9;
+ function stacked(list){
+  var lines=[],last=null,out=[],i;
+  for(i=0;i<list.length;i++){
+   if(list[i].section!==last){if(lines.length%LINES===LINES-1)lines.push(null);lines.push({head:list[i].section});last=list[i].section}
+   lines.push(list[i])}
+  for(i=0;i<lines.length;i+=LINES*2)out.push(lines.slice(i,i+LINES*2));
+  return out}
+ function drawShelf(lines,W,H,show,root){
+  var cols=lines.length>LINES?2:1,gap=window.innerWidth*.034,cw=cols>1?(W-gap)/2:Math.min(W,H*1.35),rh=Math.floor(H/LINES),u=Math.min(rh,cw/6.4),wrap=el('div','list'),c,i;
+  root.setProperty('--u',u+'px');
+  for(c=0;c<cols;c++){
+   var col=el('div','col');col.style.width=cw+'px';if(c)col.style.marginLeft=gap+'px';
+   for(i=c*LINES;i<Math.min((c+1)*LINES,lines.length);i++){
+    var t=lines[i],row=el('div',t&&t.head?'row part':'row'),what=el('div','what');row.style.height=rh+'px';
+    if(t&&t.head)row.appendChild(el('div','name',t.head));
+    else if(t){
+     if(show.logos)row.appendChild(mat(t));
+     what.appendChild(el('div','name',t.name));if(show.makers&&t.maker)what.appendChild(el('div','sub',t.maker));
+     what.appendChild(facts(t,show));row.appendChild(what);row.appendChild(el('div','size',t.size));
+     if(show.prices){var z=el('div','cost');z.appendChild(el('span','',t.price));row.appendChild(z)}}
+    col.appendChild(row)}
+   wrap.appendChild(col)}
+  return wrap}
+ /* If the internet has been out for a few minutes, say so quietly, for the staff. */
+ var good=Date.now(),since='';
+ function foot(){
+  $('credit').textContent=since?'No internet. This list is from '+since+'.':board&&board.credit?'Beer details from Catalog.beer, CC BY 4.0':''}
+ function clock(ms){var d=new Date(ms),h=d.getHours(),m=d.getMinutes();return(h%12||12)+':'+(m<10?'0':'')+m+(h<12?' am':' pm')}
 
  function take(raw){
   if(raw===seen)return;
   var next=JSON.parse(raw);
   if(version&&next.page!==version){location.reload();return}
-  version=next.page;seen=raw;board=next;draw();
+  version=next.page;seen=raw;board=next;draw();keep();
   try{localStorage.setItem('tapboard',raw)}catch(e){}}
  function poll(){
   var x=new XMLHttpRequest();x.open('GET','/api/board?have='+(version&&board?board.rev+'-'+version:'')+'&t='+Date.now());x.timeout=5000;
-  x.onload=function(){if(x.status===200){try{take(x.responseText)}catch(e){}}};
-  x.onloadend=function(){setTimeout(poll,board&&board.poll?board.poll*1000:POLL)};x.send()}
+  x.onload=function(){
+   if(x.status!==200&&x.status!==204)return;
+   good=Date.now();if(since){since='';foot()}
+   if(x.status===200){try{take(x.responseText)}catch(e){}}
+   /* A fresh start each night, before opening, while the internet is known to work. */
+   if(new Date().getHours()===5&&good-born>7200000)location.reload()};
+  x.onloadend=function(){
+   if(board&&!since&&Date.now()-good>180000){since=clock(good);foot()}
+   setTimeout(poll,board&&board.poll?board.poll*1000:POLL)};x.send()}
 
+ /* Lets the page itself open without internet, and stops the screen from dozing off.
+    TVs too old for either simply skip them. */
+ var born=Date.now(),names='';
+ function keep(){
+  if(!('serviceWorker' in navigator)||!navigator.serviceWorker.controller)return;
+  var used=[];if(board.look.logo)used.push(board.look.logo);if(board.look.photo)used.push(board.look.photo);
+  board.beers.concat(board.bottles||[]).forEach(function(b){if(b.logo&&b.logo!=='none'&&used.indexOf(b.logo)<0)used.push(b.logo)});
+  if(names!==(names=used.join()))navigator.serviceWorker.controller.postMessage(used)}
+ function stayAwake(){
+  if(navigator.wakeLock&&!document.hidden)navigator.wakeLock.request('screen').then(null,function(){})}
  if(preview){
   window.addEventListener('message',function(e){if(e.origin===location.origin&&e.source===parent){board=e.data;draw()}});
   parent.postMessage('ready',location.origin);
  }else{
   /* Show the last list straight away, so a restart or dropped Wi-Fi never blanks the TV. */
   try{var old=localStorage.getItem('tapboard');if(old){board=JSON.parse(old);draw()}}catch(e){}
-  poll();
+  poll();stayAwake();document.addEventListener('visibilitychange',stayAwake);
+  if('serviceWorker' in navigator){
+   navigator.serviceWorker.addEventListener('controllerchange',function(){names='';if(board)keep()});
+   navigator.serviceWorker.register('/sw.js').then(null,function(){})}
   setInterval(function(){if(pages>1){page=(page+1)%pages;draw()}},PAGE);
   /* Move a few pixels each minute to go easy on screens that burn in. */
   var step=0;setInterval(function(){step=(step+1)%8;var a=step*Math.PI/4;

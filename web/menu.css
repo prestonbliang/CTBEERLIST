@@ -1,0 +1,60 @@
+:root{--ink:#000;--soft:#555;--line:#ccc;--hot:#ff8a2b}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:#fff;color:var(--ink);font:500 19px/1.3 Barlow,"Arial Narrow",Arial,sans-serif;font-variant-numeric:lining-nums}
+h1,h2,h3,p{margin:0}
+#top{display:flex;align-items:center;justify-content:center;gap:20px;background:#000;color:#fff;padding:18px 16px}
+#top img{height:64px;max-width:34vw;object-fit:contain}
+h1{font:400 34px/1.05 Piedra,sans-serif;text-transform:uppercase}
+/* Inside the restaurant's website the page around it already has the logo and heading. */
+.framed #top{display:none}
+/* The open list is a white tab on a black bar, like the buttons on the restaurant's website. */
+#tabs{position:sticky;top:0;z-index:1;display:flex;background:#000;padding:6px 6px 0}
+#tabs button{flex:1;min-height:54px;padding:8px;border:0;background:#000;color:#fff;font:700 21px/1.1 Barlow,sans-serif;cursor:pointer}
+#tabs button[aria-selected=true]{background:#fff;color:#000}
+#tabs button:focus-visible{outline:3px solid var(--hot);outline-offset:-5px}
+main{max-width:1080px;margin:0 auto;padding:0 16px 32px}
+#note{padding:14px 0 10px;text-align:center;font-weight:700}
+.items{list-style:none;margin:0;padding:0}
+.item{display:grid;grid-template-columns:46px 1fr 58px;column-gap:12px;align-content:start;padding:14px 0;border-top:1px solid var(--line);break-inside:avoid}
+.item.loose{grid-template-columns:1fr 58px}
+.tap{width:46px;height:46px;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font:400 27px/1 Piedra,sans-serif}
+.about{min-width:0}
+.loose .prices{grid-column:1/-1}
+.item h3{font-size:24px;line-height:1.1;font-weight:700;overflow-wrap:anywhere}
+.maker,.facts,.words{color:var(--soft)}
+.facts b{color:var(--ink);font-weight:700}
+.facts span+span,.facts b+span,.facts span+b,.facts b+b{margin-left:.55em}
+.tag{display:inline-block;padding:0 .4em;border-radius:3px;background:var(--hot);color:#000;font-weight:700}
+.words{margin-top:4px;line-height:1.25}
+.art{width:58px;height:58px;object-fit:contain}
+.art.dark{background:#15191a}
+.prices{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:4px 18px;margin:8px 0 0}
+.prices div{min-width:42px}
+.prices dt{color:var(--soft);font-size:16px;line-height:1.1}
+.prices dd{margin:0;font-weight:700;font-size:23px;line-height:1.15}
+h2{font-size:26px;font-weight:700;padding:22px 0 8px}
+#foot{padding-top:18px;border-top:1px solid var(--line);color:var(--soft);font-size:16px;text-align:center}
+.empty{padding:48px 0;text-align:center;color:var(--soft)}
+@media(min-width:760px){.items{columns:2;column-gap:40px}}
+@media print{
+ @page{size:letter;margin:9mm 11mm}
+ body{font-size:8.6pt;line-height:1.12;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ #tabs,.art,.words{display:none!important}
+ #top,.framed #top{display:flex;background:none;color:#000;padding:0 0 1mm}
+ #top img{display:none}
+ h1{font-size:21pt}
+ main{max-width:none;padding:0}
+ #note{padding:0 0 1.5mm}
+ .items{columns:2;column-gap:8mm}
+ .item,.item.loose{grid-template-columns:7mm 1fr;padding:1.15mm 0;column-gap:2mm}.item.loose{grid-template-columns:1fr}
+ #bottles{break-before:page}
+ .item h3{font-size:10.6pt}
+ .tap{width:7mm;height:7mm;font-size:12pt}
+ .maker,.facts{display:inline}.facts{margin-left:2mm}
+ .prices{margin-top:.3mm;gap:0 3.5mm}.prices div{display:flex;align-items:baseline;gap:1mm;min-width:0}.prices dt{font-size:8.6pt}.prices dd{font-size:10pt}
+ #bottles[hidden].full{display:block!important}
+ h2{font-size:12pt;padding:2mm 0 .5mm}
+ #foot{font-size:7.5pt;padding-top:1.5mm}
+}

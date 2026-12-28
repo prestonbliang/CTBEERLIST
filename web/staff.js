@@ -6,6 +6,7 @@ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className
 const btn=(text,cls,fn)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b};
 const FILL={straw:'#f3dd7c',gold:'#eebb3c',hazy:'#f2a93b',amber:'#d9822b',copper:'#b9562a',red:'#c23a4b',brown:'#7a4526',black:'#1d1210'};
 const CUPS={taster:'M12 40 L10.5 26 L21.5 26 L20 40 Z',tulip:'M11 40 L21 40 M16 40 L16 34 M10 20 C8 34 24 34 22 20 Z',
+ goblet:'M10 40 L22 40 M16 40 L16 33 M8 14 C5 37 27 37 24 14 Z',
  pint:'M10 40 L7 10 L25 10 L22 40 Z',stein:'M5 40 L5 5 L21 5 L21 40 Z M21 13 L27 13 L27 31 L21 31 M10 12 L10 33 M16 12 L16 33'};
 let pin='',S=null,aim=null,look=null,searchNo=0,searchTimer=0,toastTimer=0;
 const memory={get(){try{return localStorage.getItem('tap-pin')||''}catch(e){return''}},set(v){try{v?localStorage.setItem('tap-pin',v):localStorage.removeItem('tap-pin')}catch(e){}}};
@@ -25,7 +26,7 @@ function toast(text,wrong,undo){
 async function busy(button,work){button.disabled=true;try{await work()}catch(e){toast(e.message,true)}finally{button.disabled=false}}
 function signOut(why){memory.set('');pin='';if($('sheet').open)$('sheet').close();$('app').hidden=true;$('gate').hidden=false;$('pinnote').textContent=why||''}
 async function signIn(value){pin=value;take(await api('login'));memory.set(pin);$('gate').hidden=true;$('app').hidden=false;$('pinnote').textContent='';go('beers')}
-function take(state){S=state;drawTaps()}
+function take(state){S=state;drawTaps();drawShelf()}
 
 /* ---------- small pieces ---------- */
 function suit(img){try{
@@ -41,22 +42,64 @@ function cup(shape){const NS='http://www.w3.org/2000/svg',s=document.createEleme
  s.setAttribute('viewBox','0 0 32 42');s.setAttribute('class','cup');s.setAttribute('aria-hidden','true');p.setAttribute('d',CUPS[shape]);s.append(p);return s}
 const stats=b=>[b.style,b.abv&&b.abv+'% ABV'].filter(Boolean).join(', ');
 const priced=b=>S.pours.filter(p=>b.prices&&b.prices[p.id]).map(p=>b.prices[p.id]).join('  ');
+const bare=price=>String(price||'').replace(/^\$/,'');
 const freeTaps=()=>S.taps.filter(t=>!S.beers.some(b=>b.tap===t));
 
 /* ---------- the tap list ---------- */
 function drawTaps(){
  const box=$('taps');box.textContent='';
- if(!S.beers.length)box.append(el('p','tell','Touch a tap to put a beer on it.'));
+ if(!S.beers.length&&S.starter){
+  const s=el('div','start');s.append(el('p','','Start with the '+S.starter+' beers from the restaurant\'s website menu, with their taps and prices. Then change whatever has moved since December 24.'));
+  s.append(btn('Load those '+S.starter+' beers','go',e=>busy(e.target,async()=>{take(await api('start'));toast(S.beers.length+' beers are on the TV',false,S.undo);fillLogos()})));box.append(s)}
+ if(!S.beers.length)box.append(el('p','tell',S.starter?'Or touch a tap to add beers one at a time.':'Touch a tap to put a beer on it.'));
  for(const t of S.taps){
   const b=S.beers.find(x=>x.tap===t);
   const line=btn('','tapline'+(b?'':' empty'),()=>b?openSheet(b):takeAim({tap:t}));
   line.append(el('span','badge',t));
-  if(b){const x=el('span','txt'),has=priced(b);line.append(pic(b));x.append(el('b','',b.name),el('span','',b.maker));x.append(el('span',has?'':'missing',has||'No prices yet'));line.append(x)}
+  if(b){const x=el('span','txt'),has=priced(b);line.append(pic(b));x.append(el('b','',b.name),el('span','',b.maker));if(b.tag)x.append(el('span','taglet',b.tag));x.append(el('span',has?'':'missing',has||'No prices yet'));if(!b.abv)x.append(el('span','missing','No ABV yet'));line.append(x)}
   else line.append(el('span','txt','Empty. Add a beer'));
   box.append(line)}}
+/* After loading a whole list, look for each brewery's logo in turn. Nobody has to wait for it. */
+async function fillLogos(){
+ const makers=new Map();S.beers.concat(S.bottles).forEach(b=>{if(!b.logo&&b.maker&&!makers.has(b.maker))makers.set(b.maker,b.id)});
+ const todo=[...makers.values()],lane=async()=>{while(todo.length){try{take(await api('fill',{id:todo.shift()}))}catch(e){}}};
+ await Promise.all([lane(),lane(),lane()])}
+
+/* ---------- bottles and cans ---------- */
+function drawShelf(){
+ const box=$('shelf');box.textContent='';let last='';
+ if(!S.bottles.length)box.append(el('p','tell','None yet.'));
+ S.bottles.forEach(b=>{
+  if(b.section!==last)box.append(el('p','group',last=b.section));
+  const line=btn('','tapline',()=>openBottle(b)),x=el('span','txt');line.append(pic(b));
+  x.append(el('b','',b.name),el('span','',b.maker),el('span',b.price?'':'missing',[b.size,b.price||'No price yet'].filter(Boolean).join('  ')));line.append(x);box.append(line)})}
+$('addbottle').onclick=()=>{go('beers');takeAim({bottle:true})};
+const SIZES=['12 oz can','16 oz can','12 oz bottle','500 ml bottle','750 ml bottle'];
+function pick(label,list,now,set){
+ const f=el('fieldset'),c=el('div','chips');f.append(el('legend','',label));
+ list.forEach(v=>{const k=btn(v,'',()=>{set(v);c.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===k))});k.setAttribute('aria-pressed',v===now);c.append(k)});f.append(c);return f}
+function openBottle(source,isNew){
+ const b=Object.assign({name:'',maker:'',style:'',abv:'',ibu:'',size:'',price:'',section:'',note:'',logo:''},source);if(isNew){delete b.id;b.price='';b.size=b.section=''}
+ const d=$('sheet');d.textContent='';const f=el('form','sheet');d.append(f);
+ const top=el('div','top'),h=el('h2','',isNew?'New bottle or can':b.name);h.id='sheetname';top.append(h,btn('Close','link',()=>d.close()));f.append(top);
+ const field=(key,label,opts)=>{const l=el('label','field',label),i=el('input');Object.assign(i,{autocomplete:'off',value:b[key]||''},opts);i.oninput=()=>b[key]=i.value;l.append(i);return l};
+ const row=(...n)=>{const p=el('div','pair');p.append(...n);return p};
+ if(!isNew){const s=el('div','stack');s.append(btn('Sold out, take it off','danger',e=>busy(e.target,async()=>{take(await api('bottle_off',{id:b.id}));d.close();toast(b.name+' is off the menu',false,S.undo)})));f.append(s)}
+ f.append(field('name','Beer',{maxLength:80}),field('maker','Brewery',{maxLength:80}),field('style','Type of beer',{maxLength:60}),row(field('abv','ABV %',{inputMode:'decimal'}),field('price','Price',{inputMode:'decimal',maxLength:10})));
+ const size=field('size','Size, if it\'s none of these',{maxLength:24});
+ f.append(pick('Size',SIZES,b.size,v=>b.size=size.querySelector('input').value=v),size,pick('Which part of the menu?',[...new Set(S.sections.concat(S.bottles.map(x=>x.section)))],b.section,v=>b.section=v),field('note','A few words about it',{maxLength:200,placeholder:'Optional'}));
+ const base=el('div','base'),save=el('button','go',isNew?'Put it on the menu':'Save changes');base.append(save);f.append(base);
+ f.onsubmit=e=>{e.preventDefault();busy(save,async()=>{
+  if(!b.name.trim())throw new Error('Give the beer a name.');
+  if(!b.section)throw new Error('Pick which part of the menu it goes in.');
+  take(await api('bottle',b));d.close();takeAim(null);go('bottles');toast(isNew?b.name+' is on the menu':'Saved',false,S.undo);
+  const mine=S.bottles.find(x=>x.name===b.name.trim()&&!x.logo&&x.maker);if(mine)api('fill',{id:mine.id}).then(take,()=>{})})};
+ if(!d.open){d.showModal();history.pushState({sheet:1},'')}
+ d.scrollTop=0;document.activeElement&&document.activeElement.blur()}
+
 function takeAim(next){
  aim=next;$('aim').hidden=!aim;$('results').textContent='';$('q').value='';
- if(aim)$('aimtext').textContent=aim.old?'Tap '+aim.tap+': swapping out '+aim.old.name:'Adding to tap '+aim.tap;
+ if(aim)$('aimtext').textContent=aim.bottle?'Adding a bottle or can':aim.old?'Tap '+aim.tap+': swapping out '+aim.old.name:'Adding to tap '+aim.tap;
  $('qlabel').textContent=aim?"What's the new beer?":'Type a beer name';
  $('taps').hidden=!!aim;$('results').hidden=!aim;
  if(aim){window.scrollTo(0,0);$('q').focus();search()}}
@@ -93,7 +136,8 @@ function search(online){
 
 /* ---------- one beer ---------- */
 function openSheet(source,isNew,manual){
- const old=aim&&aim.old,b=Object.assign({name:'',maker:'',style:'',abv:'',ibu:'',rating:'',color:'',logo:'',site:''},source,{prices:Object.assign({},source.prices)});
+ if(aim&&aim.bottle)return openBottle(source,true);
+ const old=aim&&aim.old,b=Object.assign({name:'',maker:'',style:'',abv:'',ibu:'',rating:'',color:'',logo:'',site:'',tag:'',note:''},source,{prices:Object.assign({},source.prices)});
  const free=freeTaps();let picked=false,pics=null;
  if(isNew){delete b.id;
   b.tap=aim?aim.tap:free[0]||'';
@@ -108,12 +152,12 @@ function openSheet(source,isNew,manual){
    btn('Keg is empty, take it off','danger',e=>busy(e.target,async()=>{take(await api('remove',{id:b.id}));d.close();toast(b.name+' is off the TV',false,S.undo)})));f.append(s)}
 
  const money=el('fieldset');money.append(el('legend','','Prices'));const grid=el('div','prices'),boxes={};
- S.pours.forEach(p=>{const l=el('label'),i=el('input');l.append(cup(p.shape),el('span','',p.label));i.inputMode='decimal';i.autocomplete='off';i.maxLength=10;i.value=b.prices[p.id]||'';i.oninput=()=>b.prices[p.id]=i.value;i.onfocus=()=>i.select();l.append(i);boxes[p.id]=i;grid.append(l)});
+ S.pours.forEach(p=>{const l=el('label'),i=el('input');l.append(cup(p.shape),el('span','',p.label));i.inputMode='decimal';i.autocomplete='off';i.maxLength=10;i.value=bare(b.prices[p.id]);i.oninput=()=>b.prices[p.id]=i.value;i.onfocus=()=>i.select();l.append(i);boxes[p.id]=i;grid.append(l)});
  money.append(grid);
  const sets=new Map();S.beers.forEach(x=>{const k=JSON.stringify(x.prices);if(priced(x)&&x.id!==b.id)sets.set(k,(sets.get(k)||0)+1)});
- if(sets.size){const c=el('div','chips');[...sets].sort((a,z)=>z[1]-a[1]).slice(0,4).forEach(([k])=>{const set=JSON.parse(k);c.append(btn(priced({prices:set}),'',()=>S.pours.forEach(p=>{b.prices[p.id]=boxes[p.id].value=set[p.id]||''})))});money.append(el('p','group','Or use the same prices as another beer'),c)}
+ if(sets.size){const c=el('div','chips');[...sets].sort((a,z)=>z[1]-a[1]).slice(0,4).forEach(([k])=>{const set=JSON.parse(k);c.append(btn(priced({prices:set}),'',()=>S.pours.forEach(p=>{{b.prices[p.id]=set[p.id]||'';boxes[p.id].value=bare(set[p.id])}})))});money.append(el('p','group','Or use the same prices as another beer'),c)}
 
- const more=el('details');more.append(el('summary','',manual?'Beer details':'Change details, rating or logo'));const lost=isNew&&!manual&&!b.abv;more.open=!!manual||lost;
+ const more=el('details');more.append(el('summary','',manual?'Beer details':'Change details, label or logo'));const lost=isNew&&!manual&&!b.abv;more.open=!!manual||lost;
  const field=(key,label,opts)=>{const l=el('label','field',label),i=el('input');Object.assign(i,{autocomplete:'off',value:b[key]||''},opts);i.oninput=()=>{b[key]=i.value;if(key==='style'||key==='name')b.color='';show()};l.append(i);return l};
  if(lost)more.append(el('p','tell',"This beer's ABV isn't on file. Copy it from the keg or can, or tap Google below. You only do this once per beer."));
  more.append(field('name','Beer',{maxLength:80}));
@@ -142,6 +186,9 @@ function openSheet(source,isNew,manual){
  more.append(mk,spot,sug,web,field('style','Type of beer',{maxLength:60,placeholder:'Example: Hazy IPA'}));
  const three=el('div','pair');three.append(field('abv','ABV %',{inputMode:'decimal'}),field('rating','Rating out of 5',{inputMode:'decimal',placeholder:'Optional'}));more.append(three,field('ibu','IBU (bitterness)',{inputMode:'numeric',placeholder:'Optional'}));
 
+ const badge=field('tag','Label on the TV',{maxLength:16,placeholder:'Optional'}),labels=el('div','chips');
+ [...new Set(S.beers.map(x=>x.tag).filter(Boolean).concat(['New','Last keg']))].slice(0,5).forEach(v=>labels.append(btn(v,'',()=>{badge.querySelector('input').value=b.tag=v})));
+ more.append(badge,labels,field('note','A few words for the website menu',{maxLength:200,placeholder:'Optional'}));
  more.append(el('p','group','Logo'));const row=el('div','logos'),said=el('p','tell');more.append(row,said);
  const drawLogos=()=>{row.textContent='';const ids=[...new Set([...(b.logo&&b.logo!=='none'?[b.logo]:[]),...(pics||[])])];
   ids.forEach((id,n)=>{const c=btn('','',()=>{b.logo=id;picked=true;show();drawLogos()});c.setAttribute('aria-label','Logo choice '+(n+1));c.setAttribute('aria-pressed',b.logo===id);c.append(pic({logo:id}));row.append(c)});
@@ -204,7 +251,7 @@ function openLook(keep){
   if(k!=='own')c.style.cssText='background:'+t.ground+';color:'+t.ink+';border-color:'+t.accent;c.setAttribute('aria-pressed',look.theme===k);box.append(c)});
  $('own').hidden=look.theme!=='own';
  ['ground','accent'].forEach(k=>{$(k).value=look[k];$(k).oninput=e=>{look[k]=e.target.value;changed()}});
- choices('fonts','font',[['clean','Clean','Barlow'],['slab','Classic','Zilla'],['chalk','Handwritten','Kalam'],['poster','Poster','Anton']]);
+ choices('fonts','font',[['clean','Clean','Barlow'],['slab','Classic','Zilla'],['chalk','Handwritten','Kalam'],['poster','Poster','Anton'],['carved','Common Theory','Piedra']]);
  choices('layouts','layout',[['list','List'],['cards','Big logos']]);
  choices('fits','fit',[['pages','Bigger, turns pages'],['all','All on one screen']]);
  ['title','message'].forEach(k=>{$(k).value=look[k];$(k).oninput=e=>{look[k]=e.target.value;changed()}});
@@ -214,7 +261,7 @@ function openLook(keep){
   r.append(uploader(look[k]?'Change '+label.toLowerCase():'Add '+label.toLowerCase(),most,clear,id=>{look[k]=id;openLook(true)}));
   if(look[k])r.append(btn('Remove','link',()=>{look[k]='';openLook(true)}));pics.append(r)});
  const shows=$('shows');shows.textContent='';
- [['logos','Brewery logos'],['makers','Brewery names'],['styles','Type of beer'],['abv','ABV'],['ratings','Ratings'],['prices','Prices and containers'],['taps','Tap letters and numbers'],['ibu','IBU (bitterness)']].forEach(([k,label])=>{const l=el('label','check'),i=el('input');i.type='checkbox';i.checked=look.show[k];i.onchange=()=>{look.show[k]=i.checked;changed()};l.append(i,label);shows.append(l)});
+ [['logos','Brewery logos'],['makers','Brewery names'],['styles','Type of beer'],['abv','ABV'],['ratings','Ratings'],['prices','Prices and containers'],['taps','Tap letters and numbers'],['tags','Labels, like "$6 \'til 6"'],['ibu','IBU (bitterness)'],['bottles','Bottles and cans, on their own page']].forEach(([k,label])=>{const l=el('label','check'),i=el('input');i.type='checkbox';i.checked=look.show[k];i.onchange=()=>{look.show[k]=i.checked;changed()};l.append(i,label);shows.append(l)});
  if(!$('tv').getAttribute('src'))$('tv').src='/?preview';fitScreen();changed()}
 $('uselook').onclick=e=>busy(e.target,async()=>{take(await api('look',{look}));look=null;openLook();toast('The TV has the new look')}).then(()=>{$('uselook').disabled=true});
 
@@ -225,12 +272,40 @@ function openSetup(){
  const base=/^(localhost|127\.|\[)/.test(location.hostname)?S.address:location.origin;
  $('tvaddress').textContent=base+'/';
  const q=qrcode(0,'M');q.addData(base+'/staff#'+pin);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:4,margin:8,scalable:true});
+ $('menulink').textContent=$('menulink').href=$('embed').textContent=base+'/menu';
+ const g=qrcode(0,'M');g.addData(base+'/menu');g.make();$('guestqr').innerHTML=g.createSvgTag({cellSize:4,margin:8,scalable:true});
  $('keystate').textContent=(S.builtin?'The built-in beer list is on, so searches are instant. ':'The built-in beer list hasn\'t been added yet. ')+(S.lookup?'Online search is on too, for beers that aren\'t on it.':'Online search is off. It needs a Catalog.beer key.');
  $('signhow').textContent=S.hosted?'Scan with your phone camera.':'Join the restaurant Wi-Fi, then scan with your phone camera.';
  $('pinbox').hidden=S.hosted;$('savepin').textContent=S.hosted?'Make a new code':'Change the PIN';$('pinhead').textContent=S.hosted?'Staff code':'PIN';
  $('webstate').textContent=S.web?'Web lookup is on.':'Off. Turn it on to find new releases that aren\'t in the beer list. It costs about 2 cents each time someone uses it.';
  $('taplist').value=tapText()}
-$('print').onclick=()=>window.print();
+const paper=which=>()=>{document.body.className='print-'+which;window.print()};
+$('print').onclick=paper('sign');$('printguest').onclick=paper('guest');
+$('printmenu').onclick=()=>{const old=$('paper');if(old)old.remove();
+ const f=el('iframe');f.id='paper';f.title='List to print';f.style.cssText='position:fixed;left:-2000px;top:0;width:900px;height:1200px;border:0';
+ f.onload=async()=>{const w=f.contentWindow;for(let i=0;i<60&&!w.document.querySelector('.item,.empty');i++)await new Promise(r=>setTimeout(r,100));await w.document.fonts.ready;w.focus();w.print()};
+ f.src='/menu';document.body.append(f)};
+$('copyembed').onclick=async()=>{const text=$('embed').textContent;try{await navigator.clipboard.writeText(text);toast('Copied')}catch(e){getSelection().selectAllChildren($('embed'));toast('Press and hold the address to copy it')}};
+
+/* ---------- backup ---------- */
+$('backup').onclick=e=>busy(e.target,async()=>{
+ const b=await api('backup'),pictures={},names=b.images;
+ for(let i=0;i<names.length;i++){$('backupnote').textContent='Saving picture '+(i+1)+' of '+names.length;
+  const r=await fetch('/img/'+names[i]);if(!r.ok)continue;const file=await r.blob();
+  pictures[names[i]]=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.readAsDataURL(file)})}
+ delete b.images;b.pictures=pictures;
+ const d=new Date(),day=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'),a=el('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(b)],{type:'application/json'}));a.download='beer-list-'+day+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+ $('backupnote').textContent='Saved as '+a.download+' in this device\'s downloads.'});
+$('restore').onchange=async()=>{
+ const input=$('restore'),file=input.files[0],note=$('backupnote');input.value='';if(!file)return;$('restorebox').classList.add('wait');
+ try{let b;try{b=JSON.parse(await file.text())}catch(e){}
+  if(!b||b.tapboard!==1)throw new Error("That isn't a backup from this app.");
+  const pictures=Object.entries(b.pictures||{});delete b.pictures;
+  for(let i=0;i<pictures.length;i++){note.textContent='Loading picture '+(i+1)+' of '+pictures.length;
+   await api('image',null,Uint8Array.from(atob(pictures[i][1]),c=>c.charCodeAt(0)))}
+  take(await api('restore',b));look=null;openSetup();note.textContent='';toast('Loaded '+S.beers.length+(S.beers.length===1?' beer':' beers'),false,S.undo);fillLogos()}
+ catch(e){note.textContent='';toast(e.message,true)}finally{$('restorebox').classList.remove('wait')}};
 $('savekey').onclick=e=>busy(e.target,async()=>{const key=$('key').value.trim();if(!key)throw new Error('Paste the key first.');take(await api('setup',{key}));$('key').value='';openSetup();toast('Beer lookup is on')});
 $('saveweb').onclick=e=>busy(e.target,async()=>{const key=$('webkey').value.trim();if(!key)throw new Error('Paste the key first.');take(await api('setup',{web_key:key}));$('webkey').value='';openSetup();toast('Web lookup is on')});
 $('savebulk').onclick=e=>busy(e.target,async()=>{const r=await api('import',{text:$('bulk').value});take(r);$('bulk').value='';
@@ -239,15 +314,15 @@ $('savetaps').onclick=e=>busy(e.target,async()=>{take(await api('setup',{taps:$(
 $('savepin').onclick=e=>busy(e.target,async()=>{const r=await api('setup',{pin:$('newpin').value.trim()});pin=r.pin;memory.set(pin);$('newpin').value='';openSetup();toast('Changed. Print a new sign.')});
 
 /* ---------- getting around ---------- */
-function go(page){['beers','look','setup'].forEach(p=>$(p).hidden=p!==page);
+function go(page){['beers','bottles','look','setup'].forEach(p=>$(p).hidden=p!==page);
  document.querySelectorAll('nav button').forEach(b=>b.dataset.page===page?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  window.scrollTo(0,0);if(page==='look')openLook();if(page==='setup')openSetup()}
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.page));
-$('aimstop').onclick=()=>takeAim(null);
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{if(aim)takeAim(null);go(b.dataset.page)});
+$('aimstop').onclick=()=>{const shelf=aim&&aim.bottle;takeAim(null);if(shelf)go('bottles')};
 $('q').oninput=()=>search();$('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('q').blur()}};
 $('pinform').onsubmit=async e=>{e.preventDefault();try{await signIn($('pin').value.replace(/\D/g,''))}catch(err){$('pinnote').textContent=err.message}};
 setInterval(async()=>{if(!pin||!S||document.hidden||$('sheet').open||$('beers').hidden)return;
- try{const s=await api('state');if($('sheet').open)return;if(s.page!==S.page)return location.reload();const moved=s.rev!==S.rev;S=s;if(moved)drawTaps()}catch(e){}},6000);
+ try{const s=await api('state');if($('sheet').open)return;if(s.page!==S.page)return location.reload();s.rev!==S.rev?take(s):S=s}catch(e){}},6000);
 (async()=>{
  const scanned=location.hash.slice(1);if(scanned)history.replaceState(null,'',location.pathname);
  for(const p of [scanned,memory.get()])if(p){try{return await signIn(p)}catch(e){$('pinnote').textContent=e.message}}

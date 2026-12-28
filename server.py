@@ -56,13 +56,17 @@ AGENT = "Tapboard/2 (restaurant beer list)"
 CATALOG = "https://api.catalog.beer"
 CLAUDE = "https://api.anthropic.com/v1"
 CLAUDE_MODEL = "claude-haiku-5-5"
-TAPS = "A-F, 1-29"  # the starting tap list; change it later on the Setup page
+TAPS = "A-G, 1-29"  # the starting tap list; change it later on the Setup page
 POURS = [("p5", "5 oz", "taster"), ("p8", "8 oz", "tulip"),  # id, label, container drawing
-         ("p16", "16 oz", "pint"), ("p32", "32 oz stein", "stein")]
+         ("p13", "13 oz", "goblet"), ("p16", "16 oz", "pint"), ("p32", "32 oz stein", "stein")]
 MAX_JSON, MAX_PAGE = 128 * 1024, 3 * 1024 * 1024
 MAX_IMAGE = (3 if ON_VERCEL else 8) * 1024 * 1024
 CACHE_DAYS = 60
 MAX_PAST = 1500  # beers remembered after they leave the taps
+MAX_BOTTLES = 300
+SECTIONS = ["Pils/Wit/Hef", "IPA/Hazy/Pale Ale", "Ciders/Hard Seltzers/Other", "Sours/Lambics/Wild Ales",
+            "Belgians/Saisons/Old Ales", "Stouts & Porters"]
+STARTER = os.path.join(HERE, "starter.json")  # the restaurant's own list, offered while the board is empty
 
 # ---------------------------------------------------------------- text helpers
 
@@ -76,6 +80,11 @@ def plain(text):
 
 FILLER = {"brewing", "brewery", "breweries", "brewers", "company", "co", "beer",
           "llc", "inc", "the", "ltd", "brewhouse", "and"}
+
+
+# Words staff add to a beer's name that a list may leave off, and the other way round.
+COMMON = {"ale", "beer", "ipa", "lager", "stout", "porter", "cider", "hard", "pale", "sour", "seltzer", "the", "and",
+          "draft", "nitro", "can", "bottle"}
 
 
 def maker_key(name):
@@ -107,8 +116,10 @@ def tidy_style(style):
     parts = re.fullmatch(r"([^:]+?)(?::| [-\u2013])\s+(.+)", style)
     if parts:
         base, kind = parts.groups()
-        style = kind if base.lower() in kind.lower() else kind + " " + base
-    return style[:60]
+        kind = re.sub(r"^Other\b\s*", "", kind)
+        style = kind if base.lower() in kind.lower() else (kind + " " + base).strip()
+    style = re.sub(r"^Other (?=\w)", "", style)
+    return re.sub(r"\b(\w+) \1\b", r"\1", style)[:60]  # "Pale Wheat Wheat Beer"
 
 
 def price_text(value):
@@ -180,13 +191,14 @@ THEMES = {  # ground, line, ink, soft, accent
     "brick": ("Brick", "#4a1d17", "#763c31", "#fbeee2", "#dfb9aa", "#ffc46b"),
     "slate": ("Slate", "#2a3135", "#4a555b", "#f4f5f0", "#b7c1c5", "#ffd97a"),
     "black": ("Black", "#000000", "#3a3a3a", "#ffffff", "#b8b8b8", "#f5b82e"),
+    "theory": ("Common Theory", "#000000", "#444444", "#ffffff", "#c6c6c6", "#ff8a2b"),
     "daylight": ("Daylight", "#ffffff", "#cfd9d1", "#14261f", "#526559", "#1f6b4f"),
 }
-FONTS = ["clean", "slab", "chalk", "poster"]
-SHOWS = ["logos", "taps", "makers", "styles", "abv", "ibu", "ratings", "prices"]
+FONTS = ["clean", "slab", "chalk", "poster", "carved"]
+SHOWS = ["logos", "taps", "makers", "styles", "abv", "ibu", "ratings", "prices", "tags", "bottles"]
 LOOK = {"theme": "bottle", "ground": "#10302b", "accent": "#f0c75e", "font": "clean",
         "layout": "list", "fit": "pages", "title": "On Draft", "message": "", "logo": "", "photo": "",
-        "show": {s: s != "ibu" for s in SHOWS}}
+        "show": {s: s not in ("ibu", "bottles") for s in SHOWS}}
 
 
 def new_pin():
@@ -195,7 +207,27 @@ def new_pin():
 
 def blank_data(pin):
     return {"pin": pin, "key": "", "rev": 1, "taps": read_taps(TAPS), "beers": [], "past": [],
-            "logos": {}, "look": copy.deepcopy(LOOK), "undo": None}
+            "bottles": [], "updated": 0, "logos": {}, "look": copy.deepcopy(LOOK), "undo": None}
+
+
+def upgrade(data):
+    """Lists saved by an older version gain whatever has been added since."""
+    data.setdefault("bottles", [])
+    data.setdefault("updated", 0)
+    data["look"]["show"] = {**LOOK["show"], **data["look"].get("show", {})}
+    return data
+
+
+def finish(before, fresh, undoable):
+    """Bookkeeping for every saved change. Returns what an undo would put back."""
+    fresh["rev"] += 1
+    if any(before[k] != fresh[k] for k in ("beers", "bottles")):
+        fresh["updated"] = int(time.time())
+    if not undoable:
+        return None
+    fresh["undo"] = uuid.uuid4().hex
+    return {"id": fresh["undo"], **{k: before[k] for k in ("beers", "past", "bottles", "taps", "look")
+                                    if before[k] != fresh[k]}}
 
 
 def rgb(color):
@@ -433,6 +465,7 @@ class Store:
                 if len(str(self.data["pin"])) < 4:
                     raise ValueError("the PIN is too short")
                 self.data["beers"], self.data["past"], self.data["rev"], self.data["taps"]
+                upgrade(self.data)
             except (ValueError, KeyError, TypeError) as err:
                 sys.exit("Could not read %s (%s).\nFix it, or move it away to start fresh."
                          % (self.path, err))
@@ -472,9 +505,7 @@ class Store:
         with self.lock:
             fresh = copy.deepcopy(self.data)
             result = work(fresh)
-            fresh["rev"] += 1
-            if undoable:
-                fresh["undo"] = uuid.uuid4().hex
+            step = finish(self.data, fresh, undoable)
             before, self.data = self.data, fresh
             try:
                 self.write()
@@ -482,8 +513,7 @@ class Store:
                 self.data = before
                 raise Problem("Couldn't save. The computer may be out of space (%s)."
                               % err.strerror, 500)
-            if undoable:
-                self.step = {"id": fresh["undo"], "beers": before["beers"], "past": before["past"]}
+            self.step = step or self.step
             return result
 
     def refresh(self):
@@ -495,7 +525,7 @@ class Store:
     def tidy_images(self):
         used = set(self.data["logos"].values())
         used |= {self.data["look"].get("logo"), self.data["look"].get("photo")}
-        used |= {b.get("logo") for b in self.data["beers"] + self.data["past"]}
+        used |= {b.get("logo") for b in self.data["beers"] + self.data["past"] + self.data["bottles"]}
         for name in os.listdir(self.images):
             if name not in used:
                 os.unlink(os.path.join(self.images, name))
@@ -543,7 +573,7 @@ class Store:
 class App:
     def __init__(self, folder, port):
         if ON_VERCEL:
-            self.store = CloudStore(Problem, blank_data, image_name, PIN_LENGTH)
+            self.store = CloudStore(Problem, blank_data, image_name, PIN_LENGTH, upgrade, finish)
         else:
             self.store = Store(folder)
         self.port = port
@@ -615,18 +645,40 @@ class App:
         look = look or data["look"]
         place = {t: i for i, t in enumerate(data["taps"])}
         beers = sorted(data["beers"], key=lambda b: place.get(b["tap"], 999))
-        keep = ("id", "tap", "name", "maker", "style", "abv", "ibu", "rating", "prices", "color", "logo")
+        keep = ("id", "tap", "name", "maker", "style", "abv", "ibu", "rating", "prices", "color", "logo", "tag")
         return {"rev": data["rev"], "page": self.page, "poll": TV_SECONDS, "look": look, "palette": palette(look),
                 "pours": [{"id": i, "label": n, "shape": g} for i, n, g in POURS],
                 "credit": any(b.get("from") == "catalog" for b in beers),
-                "beers": [{k: b[k] for k in keep} for b in beers]}
+                "beers": [{k: b.get(k, "") for k in keep} for b in beers],
+                "bottles": self.shelf() if look["show"]["bottles"] else []}
+
+    def shelf(self):
+        """Bottles and cans, section by section in the order the menu uses."""
+        order = {s: i for i, s in enumerate(SECTIONS)}
+        rows = sorted(self.store.data["bottles"], key=lambda b: order.get(b["section"], 99))
+        return [{k: v for k, v in b.items() if k != "site"} for b in rows]
+
+    def menu(self):
+        """What guests see on the website and their phones."""
+        look = {**self.store.data["look"], "show": {**self.store.data["look"]["show"], "bottles": True}}
+        out = self.board(look)
+        notes = {b["id"]: b.get("note", "") for b in self.store.data["beers"]}
+        for beer in out["beers"]:
+            beer["note"] = notes[beer["id"]]
+        return {**{k: out[k] for k in ("rev", "page", "pours", "credit", "beers", "bottles")},
+                "show": {k: look["show"][k] for k in SHOWS}, "title": look["title"], "message": look["message"],
+                "logo": look["logo"], "updated": self.store.data["updated"]}
 
     def state(self):
         with self.store.lock:
             out = self.board()
-            sites = {b["id"]: b.get("site", "") for b in self.store.data["beers"]}
+            whole = {b["id"]: b for b in self.store.data["beers"]}
             for beer in out["beers"]:
-                beer["site"] = sites[beer["id"]]
+                beer.update(site=whole[beer["id"]].get("site", ""), note=whole[beer["id"]].get("note", ""))
+            out.update(bottles=self.shelf(), sections=SECTIONS, starter=0)
+            if not out["beers"] and os.path.exists(STARTER):
+                with open(STARTER, encoding="utf-8") as handle:
+                    out["starter"] = len(json.load(handle)["beers"])
             out.update(builtin=os.path.exists(os.path.join(HERE, "beers.csv")), hosted=HOSTED, taps=self.store.data["taps"], web=bool(self.store.data.get("web_key")), lookup=bool(self.store.data["key"]), address=self.addresses(),
                        undo=self.store.data.get("undo"),
                        themes={k: {"name": v[0], "ground": v[1], "ink": v[3], "accent": v[5]}
@@ -666,7 +718,11 @@ class App:
                 except Problem as err:
                     note = str(err)
         else:
-            found = self.search_builtin(words) or self.search_builtin(self.respell(words))
+            found = self.search_builtin(words)
+            if len(found) < 8 and len(words[-1]) > 2:
+                found += [b for b in self.search_builtin(words, True) if b not in found]
+            found = (found or self.search_builtin(self.respell(words))
+                     or self.search_builtin([w for w in words if w not in COMMON], True))
         found = [{**b, "logo": data["logos"].get(maker_key(b["maker"]), "")} for b in found
                  if (plain(b["name"]), maker_key(b["maker"])) not in seen]
         return {"past": past[:5], "found": found[:12], "note": note, "start": self.split_name(query)}
@@ -683,18 +739,24 @@ class App:
                     return {"maker": maker, "name": name.title() if name.islower() else name}
         return {"maker": "", "name": query.title() if query.islower() else query}
 
-    def search_builtin(self, words):
-        if not words:
+    def search_builtin(self, words, loose=False):
+        """Loose also matches across spaces, so "dragonfruit" finds "Dragon Fruit" and the other way round."""
+        if len("".join(words)) < (3 if loose else 1):
             return []
         starts, whole, hits = [" " + w for w in words], " " + " ".join(words), []
         for name, everything, row in self.beers:
-            if all(s in everything for s in starts):
+            if (all(w in everything or (len(w) > 5 and w in everything.replace(" ", "")) for w in words) if loose
+                    else all(s in everything for s in starts)):
                 # Best first: the exact name, names that begin with it, words in the name, then the brewery.
                 rank = (0 if name == whole else 1 if name.startswith(whole) else
                         2 if all(s in name for s in starts) else 3)
                 hits.append((rank, len(name), row))
         hits.sort(key=lambda h: h[:2])
-        return [{"name": n, "maker": m, "style": s, "abv": a, "ibu": "", "site": self.site_for(m),
+        # Between equally good matches, breweries this restaurant already pours come first.
+        data = self.store.data
+        ours = {maker_key(b["maker"]) for b in data["beers"] + data["past"]} | set(data["logos"])
+        hits = sorted(hits[:150], key=lambda h: (h[0], h[1], maker_key(h[2][1]) not in ours))
+        return [{"name": n, "maker": m, "style": tidy_style(s), "abv": a, "ibu": "", "site": self.site_for(m),
                  "from": f} for _r, _l, (n, m, s, a, f) in hits[:15]]
 
     def respell(self, words):
@@ -893,7 +955,7 @@ class App:
             finder.feed(page.decode("utf-8", "replace"))
             about = finder.about()
             named = all(" " + w in about for w in key.split()) or base in about.replace(" ", "")
-            return base_url if named and re.search(r" (brew|beer|ale|cider|mead|tap ?room|lager)", about) else ""
+            return base_url if named and re.search(r" (brew|beer|ale|cider|cyder|mead|tap ?room|lager|kombucha|seltzer)", about) else ""
 
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             site = next(filter(None, pool.map(check, tries)), "")
@@ -966,42 +1028,56 @@ class App:
 
     def fill_logo(self, body):
         """The phone asks for this after adding a beer, so adding never waits on a website."""
-        beer_id = body.get("id")
-        beer = next((b for b in self.store.data["beers"] if b["id"] == beer_id), None)
+        listed = self.store.data["beers"] + self.store.data["bottles"]
+        beer = next((b for b in listed if b["id"] == body.get("id")), None)
         if not beer or beer["logo"]:
             return self.state()
         best = self.logos(beer)["best"]
         if not best:
             return self.state()
+        key = maker_key(beer["maker"])
 
         def work(data):
-            data["logos"].setdefault(maker_key(beer["maker"]), best)
-            for other in data["beers"]:
-                if other["id"] == beer_id and not other["logo"]:
+            data["logos"].setdefault(key, best)
+            for other in data["beers"] + data["bottles"] + data["past"]:
+                if maker_key(other["maker"]) == key and not other["logo"]:
                     other["logo"] = best
         self.store.change(work)
         return self.state()
 
     # -- changing the list
 
-    def save_beer(self, body):
-        name = text(body.get("name"), 80)
+    def clean_beer(self, raw, has=None):
+        """One beer with every field checked, whether it came from the phone or a backup file."""
+        if not isinstance(raw, dict):
+            raise Problem("Something in that list isn't a beer.")
+        name = text(raw.get("name"), 80)
         if not name:
             raise Problem("Give the beer a name.")
-        tap = text(body.get("tap"), 4).upper()
-        sent = body.get("prices") if isinstance(body.get("prices"), dict) else {}
-        prices = {i: price_text(sent.get(i)) for i, _name, _shape in POURS}
-        logo = body.get("logo") or ""
-        if logo != "none" and logo and not self.store.has_image(logo):
+        sent = raw.get("prices") if isinstance(raw.get("prices"), dict) else {}
+        logo = raw.get("logo") if isinstance(raw.get("logo"), str) else ""
+        if logo and logo != "none" and not (has or self.store.has_image)(logo):
             logo = ""
-        maker, style = text(body.get("maker"), 80), text(body.get("style"), 60)
-        color = body.get("color")
-        beer = {"id": uuid.uuid4().hex[:12], "tap": tap, "name": name, "maker": maker, "style": style,
-                "abv": number_text(body.get("abv"), 70), "ibu": number_text(body.get("ibu"), 1000),
-                "rating": number_text(body.get("rating"), 5), "prices": prices,
+        style, color = text(raw.get("style"), 60), raw.get("color")
+        return {"id": uuid.uuid4().hex[:12], "tap": text(raw.get("tap"), 4).upper(), "name": name,
+                "maker": text(raw.get("maker"), 80), "style": style, "abv": number_text(raw.get("abv"), 70),
+                "ibu": number_text(raw.get("ibu"), 1000), "rating": number_text(raw.get("rating"), 5),
+                "prices": {i: price_text(sent.get(i)) for i, _name, _shape in POURS},
                 "color": color if color in COLORS else guess_color(style, name), "logo": logo,
-                "site": clean_site(body.get("site")),
-                "from": "catalog" if body.get("from") == "catalog" else ""}
+                "tag": text(raw.get("tag"), 16), "note": text(raw.get("note"), 200),
+                "site": clean_site(raw.get("site")), "from": "catalog" if raw.get("from") == "catalog" else ""}
+
+    def clean_bottle(self, raw, has=None):
+        beer = self.clean_beer(raw, has)
+        for key in ("tap", "prices", "rating", "tag"):
+            del beer[key]
+        beer.update(section=text(raw.get("section"), 50) or SECTIONS[-1], size=text(raw.get("size"), 24),
+                    price=price_text(raw.get("price")))
+        return beer
+
+    def save_beer(self, body):
+        beer = self.clean_beer(body)
+        tap, maker, logo = beer["tap"], beer["maker"], beer["logo"]
 
         def work(data):
             beers, old = data["beers"], None
@@ -1032,6 +1108,102 @@ class App:
         self.store.change(work, undoable=True)
         return self.state()
 
+    def save_bottle(self, body):
+        bottle = self.clean_bottle(body)
+
+        def work(data):
+            shelf, key = data["bottles"], maker_key(bottle["maker"])
+            if key and bottle["logo"] not in ("", "none"):
+                data["logos"].setdefault(key, bottle["logo"])
+            bottle["logo"] = bottle["logo"] or data["logos"].get(key, "")
+            if body.get("id"):
+                old = next((b for b in shelf if b["id"] == body["id"]), None)
+                if not old:
+                    raise Problem("Someone already took that one off.", 409)
+                bottle["id"] = old["id"]
+                shelf[shelf.index(old)] = bottle
+            elif len(shelf) >= MAX_BOTTLES:
+                raise Problem("That's the most bottles and cans the menu can hold.")
+            else:
+                shelf.append(bottle)
+            if not any(same(b, bottle) for b in data["beers"] + data["past"]):
+                retire(data, self.clean_beer(bottle, lambda _name: True))  # so search finds it next time
+        self.store.change(work, undoable=True)
+        return self.state()
+
+    def remove_bottle(self, body):
+        def work(data):
+            left = [b for b in data["bottles"] if b["id"] != body.get("id")]
+            if len(left) == len(data["bottles"]):
+                raise Problem("Someone already took that one off.", 409)
+            data["bottles"] = left
+        self.store.change(work, undoable=True)
+        return self.state()
+
+    # -- the whole list at once: backups, moving to another host, and the first list
+
+    def backup(self, _body):
+        """Everything except the staff code and lookup keys. The phone adds the pictures to the file."""
+        data = self.store.data
+        out = {"tapboard": 1, "saved": int(time.time()),
+               **{k: data[k] for k in ("taps", "beers", "past", "bottles", "logos", "look")}}
+        used = {b["logo"] for b in out["beers"] + out["past"] + out["bottles"]} | set(out["logos"].values())
+        out["images"] = sorted(n for n in used | {out["look"]["logo"], out["look"]["photo"]} if n not in ("", "none"))
+        return out
+
+    def restore(self, body, starting=False):
+        if body.get("tapboard") != 1 or not all(isinstance(body.get(k), list) for k in ("taps", "beers")):
+            raise Problem("That isn't a backup from this app.")
+        seen = {}
+
+        def has(name):
+            if name not in seen:
+                seen[name] = self.store.has_image(name)
+            return seen[name]
+
+        def rows(key, clean, most):
+            found = body.get(key) or []
+            if not isinstance(found, list):
+                raise Problem("That backup is damaged.")
+            return [clean(row, has) for row in found[:most]]
+        taps = read_taps(", ".join(text(t, 4) for t in body["taps"]))
+        beers = rows("beers", self.clean_beer, 200)
+        used = [b["tap"] for b in beers]
+        if len(set(used)) != len(used) or not set(used) <= set(taps):
+            raise Problem("That backup has two beers on one tap, or a tap that isn't in its list.")
+        past, bottles = rows("past", self.clean_beer, MAX_PAST), rows("bottles", self.clean_bottle, MAX_BOTTLES)
+        logos = body.get("logos") if isinstance(body.get("logos"), dict) else {}
+        logos = {text(k, 80): v for k, v in logos.items() if isinstance(v, str) and has(v)}
+        look = self.clean_look(body.get("look") or {})
+        for key in ("logo", "photo"):
+            if starting and not look[key]:
+                look[key] = self.fetch_picture(body["look"].get(key + "_url"))
+
+        def work(data):
+            data.update(taps=taps, beers=beers, bottles=bottles, look=look)
+            data["past"] = past + data["past"] if starting else past
+            data["logos"] = {**logos, **data["logos"]} if starting else logos
+            for beer in beers + bottles:
+                beer["logo"] = beer["logo"] or data["logos"].get(maker_key(beer["maker"]), "")
+        self.store.change(work, undoable=True)
+        return self.state()
+
+    def fetch_picture(self, url):
+        """The restaurant's logo from its own website. The list still loads without it."""
+        if not clean_site(url):
+            return ""
+        try:
+            return self.store.keep_image(download(url, MAX_IMAGE)[0])
+        except NET_ERRORS + (Problem,) as err:
+            print("Couldn't fetch %s: %r" % (url, err), flush=True)
+            return ""
+
+    def start(self, _body):
+        if self.store.data["beers"]:
+            raise Problem("There are beers on the board already.", 409)
+        with open(STARTER, encoding="utf-8") as handle:
+            return self.restore(json.load(handle), starting=True)
+
     def import_beers(self, body):
         """Remember many beers at once, one per line: Beer | Brewery | Style | ABV"""
         raw = body.get("text")
@@ -1051,7 +1223,7 @@ class App:
             rows.append({"id": uuid.uuid4().hex[:12], "tap": "", "name": name, "maker": maker,
                          "style": tidy_style(style), "abv": number_text(abv, 70), "ibu": "", "rating": "",
                          "prices": {i: "" for i, _n, _s in POURS}, "color": guess_color(style, name),
-                         "logo": "", "site": "", "from": ""})
+                         "logo": "", "tag": "", "note": "", "site": "", "from": ""})
         if not rows:
             raise Problem("Couldn't read any beers. Use one line each, like: Beer | Brewery | Style | ABV")
 
@@ -1068,6 +1240,7 @@ class App:
             for row in fresh.values():
                 row["logo"] = data["logos"].get(maker_key(row["maker"]), "")
             data["past"] = (list(fresh.values()) + kept)[:MAX_PAST]
+            data["undo"] = None  # an older undo would drop these again
         self.store.change(work)
         return {**self.state(), "added": len(rows), "bad": bad[:5]}
 
@@ -1088,8 +1261,7 @@ class App:
                 raise Problem("The list has changed since then, so that can't be undone.", 409)
 
             def work(data):
-                data["beers"], data["past"] = copy.deepcopy(step["beers"]), copy.deepcopy(step["past"])
-                data["undo"] = None
+                data.update(copy.deepcopy({k: v for k, v in step.items() if k != "id"}), undo=None)
             self.store.change(work)
             return self.state()
 
@@ -1187,16 +1359,22 @@ class PinGuard:
 
 FILE_TYPES = {"html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8",
               "css": "text/css; charset=utf-8", "woff2": "font/woff2"}
-PAGES = {"/": "tv.html", "/staff": "staff.html", "/staff/": "staff.html"}
+PAGES = {"/": "tv.html", "/staff": "staff.html", "/staff/": "staff.html", "/menu": "menu.html", "/menu/": "menu.html"}
 PAGE_RULES = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
               "script-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+
+
+# The guest menu only shows the list and has nothing to press, so any website may embed it.
+MENU_RULES = PAGE_RULES.replace("frame-ancestors 'self'", "frame-ancestors *")
 
 
 def make_handler(app):
     guard = PinGuard()
     actions = {"login": lambda body: app.state(), "state": lambda body: app.state(),
                "search": app.search, "breweries": app.find_breweries, "logos": app.logos,
-               "beer": app.save_beer, "fill": app.fill_logo, "remove": app.remove, "import": app.import_beers, "undo": app.undo,
+               "beer": app.save_beer, "fill": app.fill_logo, "remove": app.remove, "import": app.import_beers,
+               "bottle": app.save_bottle, "bottle_off": app.remove_bottle, "backup": app.backup, "restore": app.restore,
+               "start": app.start, "undo": app.undo,
                "preview": app.preview, "look": app.save_look, "setup": app.setup}
 
     class Handler(BaseHTTPRequestHandler):
@@ -1248,11 +1426,15 @@ def make_handler(app):
                 if have == "%s-%s" % (app.store.data["rev"], app.page):
                     return self.reply(204, b"")
                 return self.reply(200, app.board())
+            if path == "/api/menu":
+                # Vercel answers repeat visitors from its cache, so a busy night doesn't reach the database.
+                app.store.refresh()
+                return self.reply(200, app.menu(), cache="public, max-age=10, s-maxage=20, stale-while-revalidate=60")
             if name in app.files:
                 kind = name.rsplit(".", 1)[-1]
                 cache = "max-age=604800" if kind == "woff2" else "no-cache"
                 return self.reply(200, app.files[name], FILE_TYPES.get(kind, "text/plain"), cache,
-                                  PAGE_RULES if kind == "html" else None)
+                                  (MENU_RULES if name == "menu.html" else PAGE_RULES) if kind == "html" else None)
             data = app.store.read_image(path[5:]) if path.startswith("/img/") else None
             if data:
                 # The sandbox rule stops a downloaded SVG from running anything.
@@ -1273,7 +1455,7 @@ def make_handler(app):
                     length = int(self.headers.get("Content-Length") or 0)
                 except ValueError:
                     raise Problem("Bad request.")
-                if not 0 <= length <= (MAX_IMAGE if name == "image" else MAX_JSON):
+                if not 0 <= length <= ({"image": MAX_IMAGE, "restore": MAX_PAGE}.get(name, MAX_JSON)):
                     raise Problem("That file is too big.", 413)
                 raw = self.rfile.read(length)
                 if name == "image":
