@@ -1,6 +1,6 @@
 {
  "tapsheet": 1,
- "made": 1798488880,
+ "made": 1798497274,
  "sheet_changed": "2026-12-28T07:46:04.698Z",
  "taps": {
   "1": {"on": "Bottle Logic \"Logic Light\" lager", "beer": {"name": "Logic Light", "maker": "Bottle Logic Brewing", "style": "American Light Lager", "abv": "4.2"}},
@@ -36,7 +36,7 @@
   "31": {"on": "OPEN", "beer": null},
   "32": {"on": "Ketch \"Midwatch\" Coffee Milk Stout w/ vanilla (NITRO)", "beer": {"name": "Coffee Midwatch w/ Vanilla", "maker": "Ketch Brewing", "style": "Nitro Milk Stout", "abv": "6.5", "suggest": {"p5": "5", "p8": "6.50", "p16": "10", "p32": "18"}}},
   "A": {"on": "OPEN", "beer": null},
-  "B": {"on": "Karl Strauss House Blonde", "beer": null, "wait": true},
+  "B": {"on": "Karl Strauss House Blonde", "beer": {"name": "House Blonde", "maker": "Karl Strauss Brewing Company", "style": "Blonde Ale", "abv": "4.5", "tag": "$6 'til 6"}},
   "C": {"on": "Burgeon Destination Paradise", "beer": {"name": "Destination Paradise", "maker": "Burgeon Beer Company", "style": "Blonde Ale", "abv": "5", "tag": "$6 'til 6"}},
   "D": {"on": "Pure Project \"Tropical Mist\" citrusy blonde", "beer": {"name": "Tropical Mist", "maker": "Pure Project Brewing", "style": "Citrus Blonde Ale", "abv": "5.1", "tag": "$6 'til 6"}},
   "E": {"on": "Burgeon House IPA", "beer": {"name": "House IPA", "maker": "Burgeon Beer Company", "style": "American IPA", "abv": "6.5", "tag": "$6 'til 6"}},

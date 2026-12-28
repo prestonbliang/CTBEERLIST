@@ -80,7 +80,7 @@ git commit -am "Tap sheet" && git push
 ```
 
 - **Only changed taps change.** If staff swap a beer on a phone, it stays until that tap's line on the sheet changes.
-- **OPEN** takes the beer off. **Green** (not delivered yet) and blank lines leave the tap alone. **Orange** adds the "$6 'til 6" label.
+- **OPEN** takes the beer off. **Green** (not delivered yet) and blank lines leave the tap alone. **Orange** adds the "$6 'til 6" label. The color that counts is the one you see on the beer's name, even when the cell under it is set to another.
 - **S2 to S8** on the sheet are taps **A to G**.
 - **Prices aren't on the sheet.** A beer that was here before gets its old prices back, and a happy hour tap gets the happy hour prices. Anything else goes up without prices until staff open it, check the suggestion and touch **Save changes**.
 - The staff page says what the sheet changed, with an **Undo**.

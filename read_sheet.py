@@ -50,14 +50,32 @@ def save(data):
                      % (data["made"], json.dumps(data["sheet_changed"]), lines))
 
 
+def rgb(font):
+    color = font.color if font is not None else None
+    return color.rgb[-6:] if color is not None and color.type == "rgb" else ""
+
+
+def seen_color(cell):
+    """The color a person sees on the beer's name. Words can have their own color, which hides the cell's:
+    a keg that has arrived may be typed over in black while the cell underneath is still green."""
+    if not isinstance(cell.value, list):
+        return rgb(cell.font)
+    letters = {}
+    for part in cell.value:
+        color = rgb(part.font) if hasattr(part, "font") else rgb(cell.font)
+        words = DATE.sub("", COST.sub(" ", str(part)))
+        letters[color] = letters.get(color, 0) + sum(c.isalpha() for c in words)
+    return max(letters, key=letters.get) if any(letters.values()) else rgb(cell.font)
+
+
 def lines_of(path):
-    """{tap: (line without costs or dates, font color, cost note)}"""
+    """{tap: (line without costs or dates, the color people see, cost note)}"""
     import openpyxl
-    book = openpyxl.load_workbook(path)
+    book = openpyxl.load_workbook(path, rich_text=True)  # keeps the color of each word
     if "Draft Inventory" not in book.sheetnames:
         sys.exit("STOP: there is no Draft Inventory tab. Nothing was changed.")
     page = book["Draft Inventory"]
-    if plain(page["B1"].value) != "tap" or plain(page["D1"].value) != "on tap":
+    if plain(str(page["B1"].value or "")) != "tap" or plain(str(page["D1"].value or "")) != "on tap":
         sys.exit("STOP: the TAP and ON-TAP columns have moved. Nothing was changed.")
     out = {}
     for row in range(2, 80):
@@ -68,7 +86,7 @@ def lines_of(path):
             continue
         cell = page.cell(row, 4)
         raw = " ".join(str(cell.value or "").split())
-        color = cell.font.color.rgb[-6:] if cell.font.color is not None and cell.font.color.type == "rgb" else ""
+        color = seen_color(cell)
         cost = COST.search(raw)
         line = COST.sub(" ", raw)
         line = DATE.sub("", " ".join(line.split())).strip(" -\u2013|")
