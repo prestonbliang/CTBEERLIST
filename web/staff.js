@@ -58,6 +58,7 @@ function drawTaps(){
   n.append(el('p','','From the tap sheet, '+at+'. '+S.sheet.text+'.'));
   if(S.undo&&S.undo===S.sheet.undo)n.append(btn('Undo','link',e=>busy(e.target,async()=>{take(await api('undo',{undo:S.undo}));toast('Put back')})));
   box.append(n)}
+ drawBackups(box);
  for(const t of S.taps){
   const b=S.beers.find(x=>x.tap===t);
   const line=btn('','tapline'+(b?'':' empty'),()=>b?openSheet(b):takeAim({tap:t}));
@@ -65,6 +66,39 @@ function drawTaps(){
   if(b){const x=el('span','txt'),has=priced(b);line.append(pic(b));x.append(el('b','',b.name),el('span','',b.maker));if(b.tag)x.append(el('span','taglet',b.tag));x.append(el('span',has?'':'missing',has||(hinted(b)?'Check the suggested prices: '+hinted(b):'No prices yet')));if(!b.abv)x.append(el('span','missing','No ABV yet'));line.append(x)}
   else line.append(el('span','txt','Empty. Add a beer'));
   box.append(line)}}
+/* Kegs in the cooler: the black beers in the tap sheet's Back-Up columns. Prices entered here go up with the beer. */
+let backupsOpen=true;
+const waiting=()=>(S.backups||[]).filter(b=>!b.on);
+function drawBackups(box){
+ const list=S.backups||[];if(!list.length)return;
+ const need=waiting().filter(b=>!priced(b)).length,d=el('details','backups');d.open=backupsOpen;d.ontoggle=()=>{backupsOpen=d.open};
+ const s=el('summary','','Back-ups: '+list.length+(list.length===1?' beer':' beers'));if(need)s.append(' ',el('span','need',need+(need===1?' needs prices':' need prices')));d.append(s);
+ d.append(el('p','tell','These kegs are in the cooler but not on tap. Enter prices now, and they go on the TV together with the beer.'));
+ list.forEach(b=>{const on=b.on&&S.beers.find(x=>x.tap===b.on),line=btn('','tapline',()=>on?openSheet(on):openBackup(b)),x=el('span','txt'),has=priced(b);
+  line.append(el('span','badge next',b.tap),pic(b));x.append(el('b','',b.name),el('span','',b.maker));
+  if(b.on)x.append(el('span','','Another keg of what\'s on tap '+b.on+' now'));
+  x.append(el('span',has?'':'missing',has||(hinted(b)?'Check the suggested prices: '+hinted(b):'No prices yet')));
+  if(!b.abv)x.append(el('span','missing','No ABV yet'));line.append(x);d.append(line)});
+ box.append(d,el('p','group','On tap'))}
+function openBackup(b){
+ const now=S.backups.find(x=>x.id===b.id)||b,hint=!priced(now)&&!!hinted(now),prices=Object.assign({},hint?now.suggest:now.prices),was=Object.assign({},prices);
+ const d=$('sheet');d.textContent='';const f=el('form','sheet');d.append(f);
+ const top=el('div','top');top.append(el('span','','Back-up for tap '+now.tap),btn('Close','link',()=>d.close()));f.append(top);
+ const hero=el('div','hero'),words=el('div'),h=el('h2','',now.name);h.id='sheetname';words.append(h,el('p','',now.maker),el('p','',stats(now)));hero.append(pic(now),words);f.append(hero);
+ f.append(priceBoxes(prices,'',hint?'Suggested from what similar kegs sell for. Fix any that are wrong, then touch Save prices. They go on the TV when the beer is tapped.':'They go on the TV when the beer is tapped.'));
+ const s=el('div','stack');s.append(btn('It\'s tapped, put it on tap '+now.tap+' now','',()=>{go('beers');takeAim({tap:now.tap,old:S.beers.find(x=>x.tap===now.tap)});openSheet(Object.assign({},now,{prices}),true)}));f.append(s);
+ const base=el('div','base'),save=el('button','go','Save prices');base.append(save);f.append(base);
+ f.onsubmit=e=>{e.preventDefault();busy(save,async()=>{take(await api('early',{id:now.id,prices,was}));d.close();toast('Saved. The prices go up when '+now.name+' is tapped',false,S.undo)})};
+ if(!d.open){d.showModal();history.pushState({sheet:1},'')}
+ d.scrollTop=0;document.activeElement&&document.activeElement.blur()}
+/* The price of each pour, with the prices other beers have one touch away. Fills in `prices`. */
+function priceBoxes(prices,except,tell){
+ const money=el('fieldset');money.append(el('legend','','Prices'));if(tell)money.append(el('p','tell',tell));const grid=el('div','prices'),boxes={};
+ S.pours.forEach(p=>{const l=el('label'),i=el('input');l.append(cup(p.shape),el('span','',p.label));i.inputMode='decimal';i.autocomplete='off';i.maxLength=10;i.value=bare(prices[p.id]);i.oninput=()=>prices[p.id]=i.value;i.onfocus=()=>i.select();l.append(i);boxes[p.id]=i;grid.append(l)});
+ money.append(grid);
+ const sets=new Map();S.beers.forEach(x=>{const k=JSON.stringify(x.prices);if(priced(x)&&x.id!==except)sets.set(k,(sets.get(k)||0)+1)});
+ if(sets.size){const c=el('div','chips');[...sets].sort((a,z)=>z[1]-a[1]).slice(0,4).forEach(([k])=>{const set=JSON.parse(k);c.append(btn(priced({prices:set}),'',()=>S.pours.forEach(p=>{prices[p.id]=set[p.id]||'';boxes[p.id].value=bare(set[p.id])})))});money.append(el('p','group','Or use the same prices as another beer'),c)}
+ return money}
 /* After loading a whole list, look for each brewery's logo in turn. Nobody has to wait for it. */
 async function fillLogos(){
  const makers=new Map();S.beers.concat(S.bottles).forEach(b=>{if(!b.logo&&b.maker&&!makers.has(b.maker))makers.set(b.maker,b.id)});
@@ -112,16 +146,16 @@ function takeAim(next){
 
 /* ---------- search ---------- */
 function hit(b,known){
- const h=btn('','hit',()=>b.on&&!aim?openSheet(S.beers.find(x=>x.id===b.id)||b):openSheet(b,true)),x=el('span','txt');
+ const h=btn('','hit',()=>b.backup&&!aim?openBackup(b):b.on&&!aim?openSheet(S.beers.find(x=>x.id===b.id)||b):openSheet(b,true)),x=el('span','txt');
  if(known||b.logo)h.append(pic(b));
  x.append(el('b','',b.name),el('span','',b.maker));if(stats(b)||!known)x.append(el('span','',stats(b)+(b.abv?'':(stats(b)?', ':'')+'ABV not on file')));
- if(b.on)x.append(el('span','','On tap '+b.tap+' now'));
+ if(b.on)x.append(el('span','','On tap '+b.tap+' now'));if(b.backup)x.append(el('span','','Back-up in the cooler'+(priced(b)?', '+priced(b):'')));
  if(b.source)x.append(el('span','','From '+b.source));
  h.append(x);return h}
 function search(online){
  clearTimeout(searchTimer);
  const q=$('q').value.trim(),mine=++searchNo,box=$('results');
- if(!q){box.textContent='';box.hidden=!aim;$('taps').hidden=!!aim;if(aim)box.append(el('p','tell','Start typing and pick the beer from the list.'));return}
+ if(!q){box.textContent='';box.hidden=!aim;$('taps').hidden=!!aim;if(aim){box.append(el('p','tell','Start typing and pick the beer from the list.'));if(!aim.bottle&&waiting().length){const near=waiting().sort((a,z)=>(z.tap===aim.tap)-(a.tap===aim.tap));box.append(el('p','group','Back-ups in the cooler'));near.forEach(b=>box.append(hit(Object.assign({},b,{backup:true}),true)))}}return}
  $('taps').hidden=true;box.hidden=false;
  const run=async(on,web)=>{
   if(on||web){box.textContent='';box.append(el('p','tell',web?'Looking on the web. This takes 10 to 30 seconds.':'Searching online. This can take a while.'))}
@@ -150,6 +184,9 @@ function openSheet(source,isNew,manual){
  /* What this form opened with, so saving something else never puts back a price a coworker has just changed. */
  if(!isNew)b.was=Object.assign({},b.prices);
  if(isNew){delete b.id;
+  /* A back-up brings the prices entered for it early, or the suggested ones. */
+  const low=t=>String(t||'').toLowerCase(),kept=waiting().find(x=>low(x.name)===low(b.name)&&low(x.maker)===low(b.maker));
+  if(kept&&!S.pours.some(p=>b.prices[p.id]))b.prices=Object.assign({},priced(kept)?kept.prices:kept.suggest);
   b.tap=aim?aim.tap:free[0]||'';
   if(!S.pours.some(p=>b.prices[p.id])&&old)b.prices=Object.assign({},old.prices)}
  const d=$('sheet');d.textContent='';const f=el('form','sheet');d.append(f);
@@ -161,11 +198,7 @@ function openSheet(source,isNew,manual){
   s.append(btn('Swap for a new beer','go',()=>{d.close();go('beers');takeAim({tap:source.tap,old:source})}),
    btn('Keg is empty, take it off','danger',e=>busy(e.target,async()=>{take(await api('remove',{id:b.id}));d.close();toast(b.name+' is off the TV',false,S.undo)})));f.append(s)}
 
- const money=el('fieldset');money.append(el('legend','','Prices'));if(hint)money.append(el('p','tell','Suggested from what similar kegs sell for. They aren\'t on the TV yet. Fix any that are wrong, then touch Save changes.'));const grid=el('div','prices'),boxes={};
- S.pours.forEach(p=>{const l=el('label'),i=el('input');l.append(cup(p.shape),el('span','',p.label));i.inputMode='decimal';i.autocomplete='off';i.maxLength=10;i.value=bare(b.prices[p.id]);i.oninput=()=>b.prices[p.id]=i.value;i.onfocus=()=>i.select();l.append(i);boxes[p.id]=i;grid.append(l)});
- money.append(grid);
- const sets=new Map();S.beers.forEach(x=>{const k=JSON.stringify(x.prices);if(priced(x)&&x.id!==b.id)sets.set(k,(sets.get(k)||0)+1)});
- if(sets.size){const c=el('div','chips');[...sets].sort((a,z)=>z[1]-a[1]).slice(0,4).forEach(([k])=>{const set=JSON.parse(k);c.append(btn(priced({prices:set}),'',()=>S.pours.forEach(p=>{{b.prices[p.id]=set[p.id]||'';boxes[p.id].value=bare(set[p.id])}})))});money.append(el('p','group','Or use the same prices as another beer'),c)}
+ const money=priceBoxes(b.prices,b.id,hint?'Suggested from what similar kegs sell for. They aren\'t on the TV yet. Fix any that are wrong, then touch Save changes.':'');
 
  const more=el('details');more.append(el('summary','',manual?'Beer details':'Change details, label or logo'));const lost=isNew&&!manual&&!b.abv;more.open=!!manual||lost;
  const field=(key,label,opts)=>{const l=el('label','field',label),i=el('input');Object.assign(i,{autocomplete:'off',value:b[key]||''},opts);i.oninput=()=>{b[key]=i.value;if(key==='style'||key==='name')b.color='';show()};l.append(i);return l};
@@ -227,6 +260,7 @@ function openSheet(source,isNew,manual){
  if(isNew&&!b.logo&&b.maker)manual?matchLogo():loadLogos();
  if(manual)more.querySelectorAll('input')[!b.name?0:!b.maker?1:2].focus({preventScroll:true})}
 /* The phone's back button closes the sheet instead of leaving the page. */
+history.scrollRestoration='manual';
 $('sheet').addEventListener('close',()=>{if(history.state&&history.state.sheet)history.back()});
 window.addEventListener('popstate',()=>{if($('sheet').open)$('sheet').close()});
 

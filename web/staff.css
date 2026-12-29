@@ -47,6 +47,10 @@ input[type=color]{padding:4px}
 .tapline.empty .badge{color:var(--ink)}
 .fromsheet{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding:8px 14px;background:var(--card);border-left:6px solid var(--gold);border-radius:10px}
 .fromsheet p{flex:1;margin:0;font-size:16px}
+.backups{margin-bottom:8px}
+.backups summary{min-height:48px;padding:10px 0;font-size:20px;font-weight:600;cursor:pointer}
+.need{color:var(--bad);font-size:16px}
+.badge.next{background:none;border:2px dashed var(--edge);color:var(--ink)}
 .group{font-size:16px;font-weight:600;color:var(--soft);margin:16px 0 8px}
 .tell{padding:12px 0;color:var(--soft)}
 

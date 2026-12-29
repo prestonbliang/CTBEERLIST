@@ -64,6 +64,7 @@ MAX_IMAGE = (3 if ON_VERCEL else 8) * 1024 * 1024
 CACHE_DAYS = 60
 MAX_PAST = 1500  # beers remembered after they leave the taps
 MAX_BOTTLES = 300
+MAX_EARLY = 100  # beers with prices entered before they are tapped
 SECTIONS = ["Pils/Wit/Hef", "IPA/Hazy/Pale Ale", "Ciders/Hard Seltzers/Other", "Sours/Lambics/Wild Ales",
             "Belgians/Saisons/Old Ales", "Stouts & Porters"]
 STARTER = os.path.join(HERE, "starter.json")  # the restaurant's own list, offered while the board is empty
@@ -208,12 +209,13 @@ def new_pin():
 
 def blank_data(pin):
     return {"pin": pin, "key": "", "rev": 1, "taps": read_taps(TAPS), "beers": [], "past": [],
-            "bottles": [], "updated": 0, "logos": {}, "look": copy.deepcopy(LOOK), "undo": None, "sheet": {}}
+            "bottles": [], "early": [], "updated": 0, "logos": {}, "look": copy.deepcopy(LOOK), "undo": None, "sheet": {}}
 
 
 def upgrade(data):
     """Lists saved by an older version gain whatever has been added since."""
     data.setdefault("bottles", [])
+    data.setdefault("early", [])
     data.setdefault("updated", 0)
     data.setdefault("sheet", {})
     data["look"]["show"] = {**LOOK["show"], **data["look"].get("show", {})}
@@ -230,7 +232,7 @@ def finish(before, fresh, undoable):
     fresh["undo"] = uuid.uuid4().hex
     if fresh["sheet"] != before["sheet"]:
         fresh["sheet"]["undo"] = fresh["undo"]
-    return {"id": fresh["undo"], **{k: before[k] for k in ("beers", "past", "bottles", "taps", "look")
+    return {"id": fresh["undo"], **{k: before[k] for k in ("beers", "past", "bottles", "early", "taps", "look")
                                     if before[k] != fresh[k]}}
 
 
@@ -653,16 +655,17 @@ class App:
         try:
             with open(TAPSHEET, encoding="utf-8") as handle:
                 raw = json.load(handle)
-            taps = {}
-            for tap, entry in raw["taps"].items():
-                if entry.get("wait") or entry.get("check"):
-                    continue  # not delivered yet, or nobody has confirmed which beer it is
-                beer = self.clean_beer({**entry["beer"], "tap": tap}, lambda _name: False) if entry["beer"] else None
-                if beer:
-                    sent = entry["beer"].get("suggest") or {}
-                    beer["suggest"] = {i: price_text(sent.get(i)) for i, _name, _shape in POURS}
-                taps[tap] = beer
-            return {"made": int(raw["made"]), "taps": taps}
+
+            def read(entry, tap):
+                if not entry["beer"]:
+                    return None
+                sent = entry["beer"].get("suggest") or {}
+                return {**self.clean_beer({**entry["beer"], "tap": tap}, lambda _name: False),
+                        "suggest": {i: price_text(sent.get(i)) for i, _name, _shape in POURS}}
+            # Left out: not delivered yet, or nobody has confirmed which beer it is.
+            taps = {t: read(e, t) for t, e in raw["taps"].items() if not e.get("wait") and not e.get("check")}
+            backups = [read(e, t.rstrip("b")) for t, e in (raw.get("backups") or {}).items() if e["beer"] and not e.get("check")]
+            return {"made": int(raw["made"]), "taps": taps, "backups": backups}
         except (OSError, ValueError, KeyError, TypeError, AttributeError, Problem) as err:
             print("Couldn't read the tap sheet file: %r" % err, flush=True)
             return None
@@ -708,6 +711,7 @@ class App:
                 bare += [] if beer["logo"] else [beer["id"]]
             elif there:
                 off.append("%s: %s" % (tap, there["name"]))
+        land_early(data, moving)
         said = ["On " + ", ".join(up)] if up else []
         said += ["Off " + ", ".join(off)] if off else []
         data["sheet"] = {"made": self.sheet["made"], "taps": seen,
@@ -724,6 +728,20 @@ class App:
             self.fill_logo({"id": found})
         except Exception as err:  # a logo is never worth a blank TV
             print("Logo search failed: %r" % err, flush=True)
+
+    def backups(self):
+        """Kegs waiting in the cooler, from the tap sheet, with the prices each will have when it goes on tap."""
+        data, out = self.store.data, {}
+        for wanted in (self.sheet or {}).get("backups", []):
+            on = next((b for b in data["beers"] if alike(b, wanted)), None)
+            mine = next((e for e in data["early"] if alike(e, wanted)), None)
+            beer = copy.deepcopy(on) if on else from_sheet(wanted, data["past"], data, set())
+            if mine and not on:
+                beer["prices" if mine["tag"] == beer["tag"] else "suggest"] = dict(mine["prices"])
+            beer.update(id=plain(wanted["name"]) + "|" + maker_key(wanted["maker"]), tap=wanted["tap"], on=on["tap"] if on else "")
+            out.setdefault(beer["id"], {k: beer.get(k) or "" for k in (
+                "id", "tap", "on", "name", "maker", "style", "abv", "ibu", "rating", "color", "logo", "tag", "note", "site", "prices", "suggest")})
+        return list(out.values())
 
     # -- what the pages read
 
@@ -763,7 +781,7 @@ class App:
             for beer in out["beers"]:
                 beer.update(site=whole[beer["id"]].get("site", ""), note=whole[beer["id"]].get("note", ""),
                             suggest=whole[beer["id"]].get("suggest") or {})
-            out.update(bottles=self.shelf(), sections=SECTIONS, starter=0)
+            out.update(backups=self.backups(), bottles=self.shelf(), sections=SECTIONS, starter=0)
             if not out["beers"] and os.path.exists(STARTER):
                 with open(STARTER, encoding="utf-8") as handle:
                     out["starter"] = len(json.load(handle)["beers"])
@@ -786,12 +804,12 @@ class App:
             return {"past": [], "found": [], "note": ""}
         data = self.store.data
         past, seen = [], set()
-        for beer in data["beers"] + data["past"]:
+        for beer in data["beers"] + [b for b in self.backups() if not b["on"]] + data["past"]:
             hay = plain(beer["name"] + " " + beer["maker"])
             key = (plain(beer["name"]), maker_key(beer["maker"]))
             if key not in seen and all(w in hay for w in words):
                 seen.add(key)
-                past.append({**beer, "on": beer in data["beers"]})
+                past.append({**beer, "on": beer in data["beers"], "backup": beer["on"] == "" if "on" in beer else False})
         note, found = "", []
         if body.get("web"):
             try:
@@ -1190,11 +1208,32 @@ class App:
                         retire(data, old)
                 beers.append(beer)
                 data["past"] = [p for p in data["past"] if not same(p, beer)]
+                land_early(data, {b["id"] for b in beers})
             key = maker_key(maker)
             if key and logo not in ("", "none") and (body.get("logo_picked") or key not in data["logos"]):
                 data["logos"][key] = logo
             if key and not beer["logo"]:
                 beer["logo"] = data["logos"].get(key, "")
+        self.store.change(work, undoable=True)
+        return self.state()
+
+    def save_early(self, body):
+        """Prices for a keg that isn't on tap yet. They go up with it."""
+        sent = body.get("prices") if isinstance(body.get("prices"), dict) else {}
+        prices = {i: price_text(sent.get(i)) for i, _name, _shape in POURS}
+        beer = next((b for b in self.backups() if b["id"] == body.get("id")), None)
+        if not beer:
+            raise Problem("That beer isn't a back-up on the tap sheet any more.", 409)
+
+        def work(data):
+            on = next((b for b in data["beers"] if alike(b, beer)), None)
+            if on:
+                raise Problem("%s is on tap %s now. Change its prices there." % (on["name"], on["tap"]), 409)
+            old = next((e for e in data["early"] if alike(e, beer)), None)
+            final = agreed(prices, body.get("was"), old["prices"]) if old and old["tag"] == beer["tag"] else prices
+            data["early"] = [e for e in data["early"] if e is not old]
+            if any(final.values()):
+                data["early"] = ([{"name": beer["name"], "maker": beer["maker"], "tag": beer["tag"], "prices": final}] + data["early"])[:MAX_EARLY]
         self.store.change(work, undoable=True)
         return self.state()
 
@@ -1239,7 +1278,7 @@ class App:
         """Everything except the staff code and lookup keys. The phone adds the pictures to the file."""
         data = self.store.data
         out = {"tapboard": 1, "saved": int(time.time()),
-               **{k: data[k] for k in ("taps", "beers", "past", "bottles", "logos", "look")}}
+               **{k: data[k] for k in ("taps", "beers", "past", "bottles", "early", "logos", "look")}}
         used = {b["logo"] for b in out["beers"] + out["past"] + out["bottles"]} | set(out["logos"].values())
         out["images"] = sorted(n for n in used | {out["look"]["logo"], out["look"]["photo"]} if n not in ("", "none"))
         return out
@@ -1265,6 +1304,7 @@ class App:
         if len(set(used)) != len(used) or not set(used) <= set(taps):
             raise Problem("That backup has two beers on one tap, or a tap that isn't in its list.")
         past, bottles = rows("past", self.clean_beer, MAX_PAST), rows("bottles", self.clean_bottle, MAX_BOTTLES)
+        early = [{k: b[k] for k in ("name", "maker", "tag", "prices")} for b in rows("early", self.clean_beer, MAX_EARLY)]
         logos = body.get("logos") if isinstance(body.get("logos"), dict) else {}
         logos = {text(k, 80): v for k, v in logos.items() if isinstance(v, str) and has(v)}
         look = self.clean_look(body.get("look") or {})
@@ -1273,7 +1313,7 @@ class App:
                 look[key] = self.fetch_picture(body["look"].get(key + "_url"))
 
         def work(data):
-            data.update(taps=taps, beers=beers, bottles=bottles, look=look)
+            data.update(taps=taps, beers=beers, bottles=bottles, early=early, look=look)
             data["past"] = past + data["past"] if starting else past
             data["logos"] = {**logos, **data["logos"]} if starting else logos
             for beer in beers + bottles:
@@ -1477,6 +1517,21 @@ def from_sheet(wanted, known, data, moving):
     return beer
 
 
+def land_early(data, here):
+    """Prices entered while a beer was a back-up take effect once it's on tap. "here" are the beers that were on tap already."""
+    left = []
+    for early in data["early"]:
+        beer = next((b for b in data["beers"] if alike(b, early)), None)
+        if not beer:
+            left.append(early)
+        elif early["tag"] != beer.get("tag", ""):  # sold differently after all, so only offer them
+            if not any(beer["prices"].values()):
+                beer["suggest"] = dict(early["prices"])
+        elif beer["id"] not in here or not any(beer["prices"].values()):
+            beer["prices"] = dict(early["prices"])
+    data["early"] = left
+
+
 def add_tap(taps, tap):
     if tap not in taps:
         later = [i for i, t in enumerate(taps) if t.isdigit() and tap.isdigit() and int(t) > int(tap)]
@@ -1525,7 +1580,7 @@ def make_handler(app):
     actions = {"login": lambda body: app.state(), "state": lambda body: app.state(),
                "search": app.search, "breweries": app.find_breweries, "logos": app.logos,
                "beer": app.save_beer, "fill": app.fill_logo, "remove": app.remove, "import": app.import_beers,
-               "bottle": app.save_bottle, "bottle_off": app.remove_bottle, "backup": app.backup, "restore": app.restore,
+               "bottle": app.save_bottle, "early": app.save_early, "bottle_off": app.remove_bottle, "backup": app.backup, "restore": app.restore,
                "start": app.start, "undo": app.undo,
                "preview": app.preview, "look": app.save_look, "setup": app.setup}
 

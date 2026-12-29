@@ -81,6 +81,7 @@ git commit -am "Tap sheet" && git push
 
 - **Only changed taps change.** If staff swap a beer on a phone, it stays until that tap's line on the sheet changes.
 - **OPEN** takes the beer off. **A tapped date** at the end of the line, such as 12/26, means the beer is pouring, whatever its color. **Green** without one (not delivered yet) and blank lines leave the tap alone. **Orange** adds the "$6 'til 6" label. The color that counts is the one you see on the beer's name, even when the cell under it is set to another.
+- **Back-ups.** Beers in the sheet's **BACK-UP** columns whose text is **black** appear under **Back-ups** on the staff page, so prices can go in before the keg is tapped. They go on the TV with the beer. Until then a back-up shows on no TV. Green ones might not be here yet, and the "$6 Til 6 - Good beer options" list lower in the second column is a wish list, so both are left out. `--set backup-3 name="..."` settles one that can't be matched.
 - **S2 to S8** on the sheet are taps **A to G**.
 - **Prices aren't on the sheet, and a price staff entered is never replaced.** It stays when the sheet's line changes, when the beer moves taps and when it comes back. A happy hour tap with no prices gets the happy hour prices. Anything else goes up without prices until staff open it, check the suggestion and touch **Save changes**.
 - The staff page says what the sheet changed, with an **Undo**.
