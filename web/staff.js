@@ -65,7 +65,7 @@ function drawTaps(){
   const b=S.beers.find(x=>x.tap===t);
   const line=btn('','tapline'+(b?'':' empty'),()=>b?openSheet(b):takeAim({tap:t}));
   line.append(el('span','badge',t));
-  if(b){const x=el('span','txt'),has=priced(b);line.append(pic(b));x.append(el('b','',b.name),el('span','',b.maker));if(b.tag)x.append(el('span','taglet',b.tag));x.append(el('span',has?'':'missing',has||(hinted(b)?'Check the suggested prices: '+hinted(b):'No prices yet')));if(!b.abv)x.append(el('span','missing','No ABV yet'));line.append(x)}
+  if(b){const x=el('span','txt'),has=priced(b);line.append(pic(b));x.append(el('b','',b.name),el('span','',b.maker));if(b.tag)x.append(el('span',/'?til\b|happy/i.test(b.tag)?'taglet til':'taglet',b.tag));x.append(el('span',has?'':'missing',has||(hinted(b)?'Check the suggested prices: '+hinted(b):'No prices yet')));if(!b.abv)x.append(el('span','missing','No ABV yet'));line.append(x)}
   else line.append(el('span','txt',n?'Empty. Add a nitro beer':'Empty. Add a beer'));
   box.append(line)}}
 /* Kegs in the cooler: the black beers in the tap sheet's Back-Up columns. Prices entered here go up with the beer. */

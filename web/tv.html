@@ -25,13 +25,14 @@ h1{font-family:var(--title),"Arial Narrow",sans-serif;font-size:8vh;line-height:
 .cup path{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
 .row{display:flex;align-items:center;border-top:2px solid var(--line)}
 .tile{flex:none;display:flex;margin-right:calc(var(--u)*.22)}
-.tap{flex:none;overflow:hidden;background:var(--accent);color:var(--ground);font-family:Barlow,"Arial Narrow",Arial,sans-serif;font-weight:700;text-align:center;white-space:nowrap;width:calc(var(--u)*.64);height:calc(var(--u)*.78);line-height:calc(var(--u)*.78);font-size:calc(var(--u)*.56);border-radius:calc(var(--u)*.11)}
+/* The theme's accent (orange for Common Theory) means happy hour, so nothing else uses it. */
+.tap{flex:none;overflow:hidden;background:#c4161c;color:#fff;font-family:Barlow,"Arial Narrow",Arial,sans-serif;font-weight:700;text-align:center;white-space:nowrap;width:calc(var(--u)*.64);height:calc(var(--u)*.78);line-height:calc(var(--u)*.78);font-size:calc(var(--u)*.56);border-radius:calc(var(--u)*.11)}
 .tap small{margin-right:.28em;line-height:1;font-size:.7em;text-transform:uppercase;letter-spacing:.03em}
 .mat{flex:none;position:relative;overflow:hidden;background:#fff;width:calc(var(--u)*.78);height:calc(var(--u)*.78);border-radius:calc(var(--u)*.11)}
 .mat.dark{background:#15191a}
 .mat img{position:absolute;top:10%;left:10%;width:80%;height:80%;object-fit:contain}
 .mat.full img{top:0;left:0;width:100%;height:100%;object-fit:cover}
-.mat.beer{background:none}
+.mat.named{background:#f6f1e4}
 .mat svg{position:absolute;top:4%;left:4%;width:92%;height:92%}
 .tile .tap+.mat{border-top-left-radius:0;border-bottom-left-radius:0}
 .tile .joined{border-top-right-radius:0;border-bottom-right-radius:0}
@@ -42,15 +43,15 @@ h1{font-family:var(--title),"Arial Narrow",sans-serif;font-size:8vh;line-height:
 .sub{color:var(--soft);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .sub{font-size:calc(var(--u)*.222);line-height:1.15}
 .sub b{color:var(--ink);font-weight:500}
-.star{color:var(--accent)}
+.star{color:var(--ink)}
 .star b{margin-left:.15em}
-.cost{flex:none;width:calc(var(--u)*.8);padding:0 calc(var(--u)*.05);text-align:center;white-space:nowrap;color:var(--accent);font-size:calc(var(--u)*.32);font-weight:700}
+.cost{flex:none;width:calc(var(--u)*.8);padding:0 calc(var(--u)*.05);text-align:center;white-space:nowrap;color:var(--ink);font-size:calc(var(--u)*.32);font-weight:700}
 .cost span{display:block}
 .cost small{display:block;margin-top:-.1em;font-size:calc(var(--u)*.2);line-height:1;font-weight:500;color:var(--soft)}
-.sub .tag{display:inline-block;padding:0 .4em;border-radius:.18em;background:var(--accent);color:var(--ground);font-weight:700}
-.sub .nitro{background:var(--ink)}
+.sub .tag{display:inline-block;padding:0 .4em;border-radius:.18em;background:var(--ink);color:var(--ground);font-weight:700}
+.happy .tap{background:var(--accent);color:var(--ground)}
+.sub .til{background:var(--accent)}
 .part{align-items:flex-end;padding-bottom:calc(var(--u)*.1);border-top-color:transparent}
-.part .name{color:var(--accent)}
 .size{flex:none;width:calc(var(--u)*1.5);font-size:calc(var(--u)*.24);text-align:right;color:var(--soft)}
 .carved h1{text-transform:uppercase;font-size:9vh;letter-spacing:.01em}
 .cards{display:flex;flex-wrap:wrap;align-content:flex-start;justify-content:center;height:100%}
@@ -67,8 +68,9 @@ h1{font-family:var(--title),"Arial Narrow",sans-serif;font-size:8vh;line-height:
 .set{display:flex;margin-top:calc(var(--u)*.14)}
 .one{display:flex;flex-direction:column;align-items:center;min-width:calc(var(--u)*.72);margin-right:calc(var(--u)*.12);line-height:1.1}
 .one .cup{height:calc(var(--u)*.4)}
-.one b{color:var(--accent);font-size:calc(var(--u)*.32)}
+.one b{color:var(--ink);font-size:calc(var(--u)*.32)}
 .one span{color:var(--soft);font-size:calc(var(--u)*.19)}
+.row.happy .cost,.happy .one b{color:var(--accent)}
 #none{padding-top:22vh;text-align:center;font-size:5vh;line-height:1.4;color:var(--soft)}
 #none b{color:var(--ink);font-weight:700}
 #credit{position:absolute;left:3.4vw;bottom:1.1vh;font-size:1.5vh;color:var(--soft)}

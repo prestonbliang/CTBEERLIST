@@ -92,6 +92,8 @@ git commit -am "Tap sheet" && git push
 
 Every tap on the sheet has its place on the staff page, open or not. Taps whose kind of beer on the sheet is Nitro sit under a Nitro heading there, and their beers get a Nitro label on the TV and the guest menu.
 
+Orange on the TV means happy hour: only beers labeled "$6 'til 6" get an orange tap block and orange prices. Every other tap block is red, with white prices.
+
 ## Good to know
 
 - Search uses `beers.csv` and `more.csv`, lists built into the app, so it's instant and uses no lookups. See below.

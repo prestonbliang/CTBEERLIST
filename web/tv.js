@@ -1,6 +1,5 @@
 /* The TV page. Written in older JavaScript on purpose: TV browsers lag behind. */
 (function(){
- var FILL={straw:'#f3dd7c',gold:'#eebb3c',hazy:'#f2a93b',amber:'#d9822b',copper:'#b9562a',red:'#c23a4b',brown:'#7a4526',black:'#1d1210'};
  var FACES={clean:['Barlow','Barlow','Barlow'],slab:['Zilla','Zilla','Zilla'],chalk:['Kalam','Kalam','Kalam'],
   poster:['Anton','Anton','Barlow'],carved:['Piedra','Barlow','Barlow']}; /* heading, beer names, the rest */;
  var POLL=4000,PAGE=12000,NS='http://www.w3.org/2000/svg';
@@ -8,14 +7,24 @@
  function $(id){return document.getElementById(id)}
  function el(tag,cls,text){var n=document.createElement(tag);if(cls)n.className=cls;if(text)n.appendChild(document.createTextNode(text));return n}
 
- function glass(color){
-  var s=document.createElementNS(NS,'svg');s.setAttribute('viewBox','-13 0 62 62');
-  function p(d,f,w){var x=document.createElementNS(NS,'path');x.setAttribute('d',d);x.setAttribute('fill',f);
-   if(w){x.setAttribute('stroke','#f6f1e4');x.setAttribute('stroke-width',w);x.setAttribute('stroke-linejoin','round')}s.appendChild(x)}
-  p('M4 16 L32 16 L28 58 L8 58 Z',FILL[color]||FILL.gold);
-  p('M3 5 L33 5 L32 17 L4 17 Z','#f6f1e4');p('M3 4 L33 4 L28 59 L8 59 Z','none',2.5);
+ /* Until a brewery's real logo is found, its name stands in the logo's place. Older JavaScript on purpose, for TV browsers. */
+ function breweryBadge(maker,name){
+  var NS='http://www.w3.org/2000/svg',s=document.createElementNS(NS,'svg'),drop=/^(brewing|brewery|brewers|breweries|company|co\.?|beer|llc|inc\.?|the|and|&)$/i;
+  var all=String(maker||name||'').split(/\s+/).filter(Boolean),words=all.filter(function(w){return!drop.test(w)}),lines=[],i;
+  if(!words.length||words.join('').length<3)words=all;
+  for(i=0;i<words.length;i++){
+   if(lines.length&&(lines[lines.length-1]+words[i]).length<8)lines[lines.length-1]+=' '+words[i];else lines.push(words[i])}
+  lines=lines.slice(0,3);
+  var most=lines.reduce(function(n,l){return Math.max(n,l.length)},1),size=Math.min(34,200/most,78/Math.max(lines.length,1));
+  s.setAttribute('viewBox','0 0 100 100');s.setAttribute('role','img');s.setAttribute('aria-label',maker||name||'');
+  for(i=0;i<lines.length;i++){
+   var t=document.createElementNS(NS,'text');t.setAttribute('x',50);t.setAttribute('y',50+(i-(lines.length-1)/2)*size*1.05+size*.35);
+   t.setAttribute('text-anchor','middle');t.setAttribute('font-size',size);t.setAttribute('font-weight',700);t.setAttribute('fill','#14191a');
+   t.setAttribute('font-family','Barlow,"Arial Narrow",Arial,sans-serif');
+   if(lines[i].length*size*.44>88){t.setAttribute('textLength',88);t.setAttribute('lengthAdjust','spacingAndGlyphs')}
+   t.appendChild(document.createTextNode(lines[i].toUpperCase()));s.appendChild(t)}
   return s}
- function pour(mat,color){mat.innerHTML='';mat.className='mat beer';mat.appendChild(glass(color))}
+ function named(m,beer){m.innerHTML='';m.className='mat named';m.appendChild(breweryBadge(beer.maker,beer.name))}
 
  /* Square artwork fills the coaster. White-on-clear logos get a dark coaster so they show up. */
  function suit(mat,img){
@@ -28,9 +37,9 @@
    else if(clear>=20&&seen&&light/seen>200)mat.className='mat dark'}catch(e){}}
  function mat(beer){
   var m=el('div','mat');
-  if(!beer.logo||beer.logo==='none'){pour(m,beer.color);return m}
+  if(!beer.logo||beer.logo==='none'){named(m,beer);return m}
   var img=new Image();img.alt='';
-  img.onload=function(){suit(m,img)};img.onerror=function(){pour(m,beer.color)};
+  img.onload=function(){suit(m,img)};img.onerror=function(){named(m,beer)};
   img.src='/img/'+beer.logo;m.appendChild(img);return m}
 
  /* The tap number is how guests order, so it is a solid block of color joined to the logo. */
@@ -72,9 +81,11 @@
  function shrink(n,floor){
   var size=parseFloat(getComputedStyle(n).fontSize),low=size*floor;
   while(size>low&&(n.scrollWidth>n.clientWidth+1||n.scrollHeight>n.clientHeight+2)){size-=1;n.style.fontSize=size+'px'}}
+ /* Happy hour beers carry a label such as "$6 'til 6". They are the only ones in orange. */
+ function happy(t){return /'?til\b|happy/i.test(t.tag||'')?' happy':''}
  function facts(t,show){
   var s=el('div','sub'),bits=[];
-  if(show.tags&&t.tag)bits.push(el('span','tag',t.tag));
+  if(show.tags&&t.tag)bits.push(el('span',happy(t)?'tag til':'tag',t.tag));
   if(show.tags&&t.nitro)bits.push(el('span','tag nitro','Nitro'));
   if(show.styles&&t.style)bits.push(el('span','',show.tags&&t.nitro?t.style.replace(/^nitro\s+(?=\S)/i,''):t.style));
   if(show.abv&&t.abv)bits.push(el('b','',t.abv+'%'));
@@ -109,7 +120,7 @@
    root.setProperty('--u',Math.min(h*.33,w*.235,window.innerHeight*.17)+'px');
    wrap=el('div','cards');
    for(i=0;i<shown.length;i++){
-    t=shown[i];var card=el('div','card');card.style.width=w+'px';card.style.height=h+'px';
+    t=shown[i];var card=el('div','card'+happy(t));card.style.width=w+'px';card.style.height=h+'px';
     var head=el('div','head'),about=el('div','what');if(show.logos||show.taps)head.appendChild(tile(t,show,show.taps&&t.tap,true));
     line=el('div','name',t.name);about.appendChild(line);
     if(show.makers&&t.maker)about.appendChild(el('div','sub',t.maker));
@@ -126,7 +137,7 @@
     var col=el('div','col');col.style.width=cw+'px';if(c)col.style.marginLeft=gap+'px';
     if(hh){var top=el('div','sizes');pours.forEach(function(p){var z=el('div','cost');z.appendChild(cup(p.shape));z.appendChild(el('span','',p.label));top.appendChild(z)});col.appendChild(top)}
     for(i=c*rows;i<Math.min((c+1)*rows,shown.length);i++){
-     t=shown[i];var row=el('div','row'),what=el('div','what');row.style.height=rh+'px';
+     t=shown[i];var row=el('div','row'+happy(t)),what=el('div','what');row.style.height=rh+'px';
      if(show.logos||show.taps)row.appendChild(tile(t,show,show.taps&&t.tap));
      what.appendChild(el('div',rh>u*1.35?'name two':'name',t.name));
      if(show.makers&&t.maker)what.appendChild(el('div','sub',t.maker));

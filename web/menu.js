@@ -17,7 +17,7 @@ function item(b,M){
  const s=M.show,li=el('li',s.taps&&b.tap?'item':'item loose'),x=el('div','about'),f=el('p','facts');
  if(s.taps&&b.tap)li.append(el('span','tap',b.tap));
  x.append(el('h3','',b.name));if(s.makers&&b.maker)x.append(el('p','maker',b.maker));
- if(s.tags&&b.tag)f.append(el('span','tag',b.tag));
+ if(s.tags&&b.tag)f.append(el('span',/'?til\b|happy/i.test(b.tag)?'tag til':'tag',b.tag));
  if(s.tags&&b.nitro)f.append(el('span','tag nitro','Nitro'));
  if(s.styles&&b.style)f.append(el('span','',s.tags&&b.nitro?b.style.replace(/^nitro\s+(?=\S)/i,''):b.style));
  if(s.abv&&b.abv)f.append(el('b','',b.abv+'%'));
