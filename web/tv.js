@@ -33,6 +33,13 @@
   img.onload=function(){suit(m,img)};img.onerror=function(){pour(m,beer.color)};
   img.src='/img/'+beer.logo;m.appendChild(img);return m}
 
+ /* The tap number is how guests order, so it is a solid block of color joined to the logo. */
+ function tile(beer,show,tap,word){
+  var n=el('div','tile'),b;
+  if(tap){b=el('div',show.logos?'tap joined':'tap');if(word)b.appendChild(el('small','','Tap'));b.appendChild(document.createTextNode(tap));n.appendChild(b)}
+  if(show.logos)n.appendChild(mat(beer));
+  return n}
+
  /* The containers, drawn to one scale so a bigger pour looks bigger. */
  var CUPS={taster:'M12 40 L10.5 26 L21.5 26 L20 40 Z',tulip:'M11 40 L21 40 M16 40 L16 34 M10 20 C8 34 24 34 22 20 Z',
   goblet:'M10 40 L22 40 M16 40 L16 33 M8 14 C5 37 27 37 24 14 Z',
@@ -68,7 +75,8 @@
  function facts(t,show){
   var s=el('div','sub'),bits=[];
   if(show.tags&&t.tag)bits.push(el('span','tag',t.tag));
-  if(show.styles&&t.style)bits.push(el('span','',t.style));
+  if(show.tags&&t.nitro)bits.push(el('span','tag nitro','Nitro'));
+  if(show.styles&&t.style)bits.push(el('span','',show.tags&&t.nitro?t.style.replace(/^nitro\s+(?=\S)/i,''):t.style));
   if(show.abv&&t.abv)bits.push(el('b','',t.abv+'%'));
   if(show.ibu&&t.ibu)bits.push(el('span','',t.ibu+' IBU'));
   if(show.ratings&&t.rating){var star=el('span','star','\u2605');star.appendChild(el('b','',t.rating));bits.push(star)}
@@ -102,9 +110,8 @@
    wrap=el('div','cards');
    for(i=0;i<shown.length;i++){
     t=shown[i];var card=el('div','card');card.style.width=w+'px';card.style.height=h+'px';
-    var head=el('div','head'),about=el('div','what');if(show.logos)head.appendChild(mat(t));
-    line=el('div','name');if(show.taps)line.appendChild(el('span','tap',t.tap+'\u2002'));
-    line.appendChild(document.createTextNode(t.name));about.appendChild(line);
+    var head=el('div','head'),about=el('div','what');if(show.logos||show.taps)head.appendChild(tile(t,show,show.taps&&t.tap,true));
+    line=el('div','name',t.name);about.appendChild(line);
     if(show.makers&&t.maker)about.appendChild(el('div','sub',t.maker));
     about.appendChild(facts(t,show));head.appendChild(about);card.appendChild(head);
     var set=el('div','set');
@@ -112,7 +119,7 @@
     card.appendChild(set);wrap.appendChild(card)}
   }else{
    var gap=window.innerWidth*(cols>2?.024:.034),cw=(W-gap*(cols-1))/cols,hh=pours.length?Math.min(window.innerHeight*.09,H/(rows+1)):0;
-   var rh=Math.floor((H-hh)/rows),u=Math.min(rh,cw/(3.6+pours.length*.8),window.innerHeight*.15);
+   var rh=Math.floor((H-hh)/rows),u=Math.min(rh,cw/(3.8+pours.length*.8),window.innerHeight*.15);
    root.setProperty('--u',u+'px');root.setProperty('--hh',hh+'px');wrap=el('div','list');
    for(c=0;c<cols;c++){
     if(c*rows>=shown.length&&c)break;
@@ -120,8 +127,7 @@
     if(hh){var top=el('div','sizes');pours.forEach(function(p){var z=el('div','cost');z.appendChild(cup(p.shape));z.appendChild(el('span','',p.label));top.appendChild(z)});col.appendChild(top)}
     for(i=c*rows;i<Math.min((c+1)*rows,shown.length);i++){
      t=shown[i];var row=el('div','row'),what=el('div','what');row.style.height=rh+'px';
-     if(show.taps)row.appendChild(el('div','tap',t.tap));
-     if(show.logos)row.appendChild(mat(t));
+     if(show.logos||show.taps)row.appendChild(tile(t,show,show.taps&&t.tap));
      what.appendChild(el('div',rh>u*1.35?'name two':'name',t.name));
      if(show.makers&&t.maker)what.appendChild(el('div','sub',t.maker));
      what.appendChild(facts(t,show));row.appendChild(what);
@@ -131,6 +137,7 @@
   box.appendChild(wrap);settle(box)}
  function settle(box){
   var i,names=box.querySelectorAll('.name');for(i=0;i<names.length;i++)shrink(names[i],.66);
+  names=box.querySelectorAll('.tap');for(i=0;i<names.length;i++)shrink(names[i],.5);
   names=box.querySelectorAll('.cost span');for(i=0;i<names.length;i++)shrink(names[i],.7);
   names=box.querySelectorAll('.sub');for(i=0;i<names.length;i++)shrink(names[i],.8)}
 
@@ -152,7 +159,7 @@
     var t=lines[i],row=el('div',t&&t.head?'row part':'row'),what=el('div','what');row.style.height=rh+'px';
     if(t&&t.head)row.appendChild(el('div','name',t.head));
     else if(t){
-     if(show.logos)row.appendChild(mat(t));
+     if(show.logos)row.appendChild(tile(t,show));
      what.appendChild(el('div','name',t.name));if(show.makers&&t.maker)what.appendChild(el('div','sub',t.maker));
      what.appendChild(facts(t,show));row.appendChild(what);row.appendChild(el('div','size',t.size));
      if(show.prices){var z=el('div','cost');z.appendChild(el('span','',t.price));row.appendChild(z)}}

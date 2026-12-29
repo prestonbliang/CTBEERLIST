@@ -27,6 +27,7 @@ main{max-width:1080px;margin:0 auto;padding:0 16px 32px}
 .facts b{color:var(--ink);font-weight:700}
 .facts span+span,.facts b+span,.facts span+b,.facts b+b{margin-left:.55em}
 .tag{display:inline-block;padding:0 .4em;border-radius:3px;background:var(--hot);color:#000;font-weight:700}
+.nitro{background:#000;color:#fff}
 .words{margin-top:4px;line-height:1.25}
 .art{width:58px;height:58px;object-fit:contain}
 .art.dark{background:#15191a}

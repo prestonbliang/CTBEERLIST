@@ -56,7 +56,7 @@ AGENT = "Tapboard/2 (restaurant beer list)"
 CATALOG = "https://api.catalog.beer"
 CLAUDE = "https://api.anthropic.com/v1"
 CLAUDE_MODEL = "claude-haiku-5-5"
-TAPS = "A-G, 1-29"  # the starting tap list; change it later on the Setup page
+TAPS = "A-G, 1-32"  # the starting tap list; change it later on the Setup page
 POURS = [("p5", "5 oz", "taster"), ("p8", "8 oz", "tulip"),  # id, label, container drawing
          ("p13", "13 oz", "goblet"), ("p16", "16 oz", "pint"), ("p32", "32 oz stein", "stein")]
 MAX_JSON, MAX_PAGE = 128 * 1024, 3 * 1024 * 1024
@@ -665,7 +665,8 @@ class App:
             # Left out: not delivered yet, or nobody has confirmed which beer it is.
             taps = {t: read(e, t) for t, e in raw["taps"].items() if not e.get("wait") and not e.get("check")}
             backups = [read(e, t.rstrip("b")) for t, e in (raw.get("backups") or {}).items() if e["beer"] and not e.get("check")]
-            return {"made": int(raw["made"]), "taps": taps, "backups": backups}
+            return {"made": int(raw["made"]), "taps": taps, "backups": backups,
+                    "all": [t for t in raw["taps"]], "nitro": [str(t) for t in raw.get("nitro") or []]}
         except (OSError, ValueError, KeyError, TypeError, AttributeError, Problem) as err:
             print("Couldn't read the tap sheet file: %r" % err, flush=True)
             return None
@@ -687,6 +688,8 @@ class App:
             raise Problem("Another copy of the app got there first.", 409)
         seen, known = dict(last.get("taps") or {}), copy.deepcopy(data["beers"] + data["past"])
         up, off, bare, moving = [], [], [], {b["id"] for b in data["beers"]}
+        for tap in self.sheet["all"]:
+            add_tap(data["taps"], tap)  # an open tap has its place on the staff page too
         for tap, wanted in self.sheet["taps"].items():
             before = seen.get(tap)
             now = [plain(wanted["name"]), maker_key(wanted["maker"]), wanted["tag"]] if wanted else []
@@ -706,7 +709,6 @@ class App:
                 beer = from_sheet(wanted, known, data, moving)
                 data["beers"].append(beer)
                 data["past"] = [p for p in data["past"] if not same(p, beer)]
-                add_tap(data["taps"], tap)
                 up.append("%s: %s" % (tap, beer["name"]))
                 bare += [] if beer["logo"] else [beer["id"]]
             elif there:
@@ -754,8 +756,12 @@ class App:
         return {"rev": data["rev"], "page": self.page, "poll": TV_SECONDS, "look": look, "palette": palette(look),
                 "pours": [{"id": i, "label": n, "shape": g} for i, n, g in POURS],
                 "credit": any(b.get("from") == "catalog" for b in beers),
-                "beers": [{k: b.get(k, "") for k in keep} for b in beers],
+                "beers": [{**{k: b.get(k, "") for k in keep}, "nitro": b["tap"] in self.nitro()} for b in beers],
                 "bottles": self.shelf() if look["show"]["bottles"] else []}
+
+    def nitro(self):
+        """The taps the tap sheet calls Nitro."""
+        return (self.sheet or {}).get("nitro", [])
 
     def shelf(self):
         """Bottles and cans, section by section in the order the menu uses."""
@@ -781,7 +787,7 @@ class App:
             for beer in out["beers"]:
                 beer.update(site=whole[beer["id"]].get("site", ""), note=whole[beer["id"]].get("note", ""),
                             suggest=whole[beer["id"]].get("suggest") or {})
-            out.update(backups=self.backups(), bottles=self.shelf(), sections=SECTIONS, starter=0)
+            out.update(backups=self.backups(), nitro=self.nitro(), bottles=self.shelf(), sections=SECTIONS, starter=0)
             if not out["beers"] and os.path.exists(STARTER):
                 with open(STARTER, encoding="utf-8") as handle:
                     out["starter"] = len(json.load(handle)["beers"])

@@ -24,15 +24,17 @@ h1{font-family:var(--title),"Arial Narrow",sans-serif;font-size:8vh;line-height:
 .sizes .cup{flex:none;height:56%}
 .cup path{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
 .row{display:flex;align-items:center;border-top:2px solid var(--line)}
-.tap{flex:none;color:var(--soft)}
-.row .tap{width:calc(var(--u)*.44);font-size:calc(var(--u)*.34)}
+.tile{flex:none;display:flex;margin-right:calc(var(--u)*.22)}
+.tap{flex:none;overflow:hidden;background:var(--accent);color:var(--ground);font-family:Barlow,"Arial Narrow",Arial,sans-serif;font-weight:700;text-align:center;white-space:nowrap;width:calc(var(--u)*.64);height:calc(var(--u)*.78);line-height:calc(var(--u)*.78);font-size:calc(var(--u)*.56);border-radius:calc(var(--u)*.11)}
+.tap small{margin-right:.28em;line-height:1;font-size:.7em;text-transform:uppercase;letter-spacing:.03em}
 .mat{flex:none;position:relative;overflow:hidden;background:#fff;width:calc(var(--u)*.78);height:calc(var(--u)*.78);border-radius:calc(var(--u)*.11)}
 .mat.dark{background:#15191a}
 .mat img{position:absolute;top:10%;left:10%;width:80%;height:80%;object-fit:contain}
 .mat.full img{top:0;left:0;width:100%;height:100%;object-fit:cover}
 .mat.beer{background:none}
 .mat svg{position:absolute;top:4%;left:4%;width:92%;height:92%}
-.row .mat{margin-right:calc(var(--u)*.22)}
+.tile .tap+.mat{border-top-left-radius:0;border-bottom-left-radius:0}
+.tile .joined{border-top-right-radius:0;border-bottom-right-radius:0}
 .what{flex:1 1 0;min-width:0}
 .name{font-family:var(--head),"Arial Narrow",sans-serif;font-weight:700;line-height:1.08;overflow:hidden;padding-bottom:.14em;margin-bottom:-.14em}
 .row .name{font-size:calc(var(--u)*.355);white-space:nowrap;text-overflow:ellipsis}
@@ -46,17 +48,20 @@ h1{font-family:var(--title),"Arial Narrow",sans-serif;font-size:8vh;line-height:
 .cost span{display:block}
 .cost small{display:block;margin-top:-.1em;font-size:calc(var(--u)*.2);line-height:1;font-weight:500;color:var(--soft)}
 .sub .tag{display:inline-block;padding:0 .4em;border-radius:.18em;background:var(--accent);color:var(--ground);font-weight:700}
+.sub .nitro{background:var(--ink)}
 .part{align-items:flex-end;padding-bottom:calc(var(--u)*.1);border-top-color:transparent}
 .part .name{color:var(--accent)}
 .size{flex:none;width:calc(var(--u)*1.5);font-size:calc(var(--u)*.24);text-align:right;color:var(--soft)}
 .carved h1{text-transform:uppercase;font-size:9vh;letter-spacing:.01em}
-.carved .row .tap{font-family:Piedra;color:var(--ink);width:calc(var(--u)*.52);font-size:calc(var(--u)*.4)}
 .cards{display:flex;flex-wrap:wrap;align-content:flex-start;justify-content:center;height:100%}
 .card{display:flex;flex-direction:column;justify-content:center;padding:0 1vw}
 .head{display:flex;align-items:center}
-.card .mat{width:calc(var(--u)*1.55);height:calc(var(--u)*1.55);border-radius:calc(var(--u)*.18);margin-right:calc(var(--u)*.2)}
+.card .tile{flex-direction:column;margin-right:calc(var(--u)*.2)}
+.card .mat{width:calc(var(--u)*1.42);height:calc(var(--u)*1.42);border-radius:calc(var(--u)*.18)}
+.card .tap{width:calc(var(--u)*1.42);height:calc(var(--u)*.47);line-height:calc(var(--u)*.47);font-size:calc(var(--u)*.46);border-radius:calc(var(--u)*.18)}
+.card .tap+.mat{border-radius:0 0 calc(var(--u)*.18) calc(var(--u)*.18)}
+.card .joined{border-radius:calc(var(--u)*.18) calc(var(--u)*.18) 0 0}
 .card .name{font-size:calc(var(--u)*.34)}
-.card .tap{font-size:.8em}
 .card .sub{font-size:calc(var(--u)*.23);white-space:normal}
 .sub span,.sub b{white-space:nowrap}
 .set{display:flex;margin-top:calc(var(--u)*.14)}

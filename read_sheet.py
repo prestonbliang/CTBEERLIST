@@ -19,6 +19,8 @@ People make mistakes on the sheet, so it isn't taken at its word:
 - An unclear tap is noted once, for a person to look at. "notes" in the file remembers what was already said.
 - When many taps change at once, or the sheet can't be read, nothing on the TV changes until a person says so.
 
+The taps the sheet calls "Nitro" are saved too, so the app can mark them.
+
 This repository may be public, so keg costs are printed on the screen but never saved to the file.
 suggest is the price for 5 / 8 / 13 / 16 / 32 oz. Staff see it; guests don't until staff save it.
 Reading the sheet needs one extra package: pip install openpyxl
@@ -70,11 +72,12 @@ def save(data, same=False):
     data["taps"] = {t: data["taps"][t] for t in TAPS if t in data["taps"]}
     lines = ",\n".join("  %s: %s" % (json.dumps(t), json.dumps(e, ensure_ascii=False)) for t, e in data["taps"].items())
     data["backups"] = dict(sorted(data.get("backups", {}).items(), key=lambda b: TAPS.index(b[0].rstrip("b"))))
+    extra_nitro = ' "nitro": %s,\n' % json.dumps(data["nitro"]) if data.get("nitro") else ""
     backups = ",\n".join("  %s: %s" % (json.dumps(t), json.dumps(e, ensure_ascii=False)) for t, e in data["backups"].items())
     extra = "".join(' "%s": %s,\n' % (k, json.dumps(data[k], ensure_ascii=False)) for k in ("stopped", "notes") if data.get(k))
     with open(FILE, "w", encoding="utf-8") as handle:
         handle.write('{\n "tapsheet": 1,\n "made": %d,\n "sheet_changed": %s,\n%s "taps": {\n%s\n },\n "backups": {\n%s\n }\n}\n'
-                     % (data["made"], json.dumps(data["sheet_changed"]), extra, lines, backups))
+                     % (data["made"], json.dumps(data["sheet_changed"]), extra + extra_nitro, lines, backups))
 
 
 def rgb(font):
@@ -165,7 +168,8 @@ def cost_note(raw):
 
 
 def lines_of(path):
-    """What the sheet says is on tap, and the back-ups. On tap is {tap: (line without costs or dates, the color people see, cost note, what its tapped date says)}"""
+    """What the sheet says is on tap, and the back-ups. On tap is {tap: (line without costs or dates, the color people see, cost note, what its tapped date says)}.
+    Last come the taps whose kind of beer, in the column between, is Nitro."""
     import openpyxl
     try:
         book = openpyxl.load_workbook(path, rich_text=True)  # keeps the color of each word
@@ -176,7 +180,7 @@ def lines_of(path):
     page = book["Draft Inventory"]
     if plain(str(page["B1"].value or "")) != "tap" or plain(str(page["D1"].value or "")) != "on tap":
         raise Stop("the TAP and ON-TAP columns have moved.")
-    out, rows = {}, {}
+    out, rows, nitro = {}, {}, []
     for row in range(2, 80):
         label = str(page.cell(row, 2).value or "").strip()
         tap = re.fullmatch(r"(\d{1,2})(?:\.0)?|S\d+\s*-\s*([A-G])", label)
@@ -187,11 +191,13 @@ def lines_of(path):
         raw = " ".join(str(cell.value or "").split())
         color = seen_color(cell)
         rows[row] = tap
+        if plain(str(page.cell(row, 3).value or "")) == "nitro":
+            nitro.append(tap)
         out[tap] = (bare(raw), color, cost_note(raw), tapped(cell, raw))
     missing = [t for t in TAPS if t not in out]
     if missing:
         raise Stop("couldn't find tap %s." % ", ".join(missing))
-    return out, backups_of(page, rows)
+    return out, backups_of(page, rows), nitro
 
 
 class Finder:
@@ -272,7 +278,7 @@ def halt(data, changed, why):
 def read(path, changed, force):
     data = load()
     try:
-        lines, spare = lines_of(path)
+        lines, spare, nitro = lines_of(path)
         old = data["taps"]
         busy = [t for t in TAPS if old.get(t) and plain(old[t]["on"]) not in ("", "open")]
         off = [t for t in busy if plain(lines[t][0]) == "open"]
@@ -337,12 +343,15 @@ def read(path, changed, force):
             key, line, cost, "matched:" if sure else "CHECK THIS, best guess:", beer["name"] or "?", beer["maker"] or "?",
             beer["style"] or "no style", beer["abv"] or "?"))
     report += ["backup-%s: gone (%s)" % (k, b["on"]) for k, b in before.items() if k not in backups]
-    if taps == old and backups == before and not data.get("stopped") and notes == {t: n for t, n in data.get("notes", {}).items() if n != NO_ABV and n != HELD}:
+    nitro = nitro or data.get("nitro", [])
+    if nitro != data.get("nitro", []):
+        report.append("Nitro taps: " + ", ".join(nitro))
+    if taps == old and backups == before and nitro == data.get("nitro", []) and not data.get("stopped") and notes == {t: n for t, n in data.get("notes", {}).items() if n != NO_ABV and n != HELD}:
         print("No tap changed. Nothing to publish.")
         return
-    same = taps == old and backups == before  # only the notes are new, so the app has nothing to do
+    same = taps == old and backups == before and nitro == data.get("nitro", [])  # only the notes are new, so the app has nothing to do
     kept = {t: n for t, n in data.get("notes", {}).items() if n in (NO_ABV, HELD) and taps[t] == old.get(t)}
-    data.update(taps=taps, backups=backups, notes={**kept, **notes}, sheet_changed=changed or data["sheet_changed"])
+    data.update(taps=taps, backups=backups, nitro=nitro, notes={**kept, **notes}, sheet_changed=changed or data["sheet_changed"])
     data.pop("stopped", None)
     save(data, same)
     print("%d taps or back-ups changed:\n%s" % (len(report), "\n".join(report)) if report else "No tap changed, but the notes did. Go on to --check and publish.")

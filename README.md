@@ -90,6 +90,8 @@ git commit -am "Tap sheet" && git push
 - `--live 4 25`, after publishing, checks that those taps reached the TV and whether they have prices.
 - Keg costs never go in the file, because this repository can be public.
 
+Every tap on the sheet has its place on the staff page, open or not. Taps whose kind of beer on the sheet is Nitro sit under a Nitro heading there, and their beers get a Nitro label on the TV and the guest menu.
+
 ## Good to know
 
 - Search uses `beers.csv` and `more.csv`, lists built into the app, so it's instant and uses no lookups. See below.
