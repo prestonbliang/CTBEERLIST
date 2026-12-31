@@ -1,8 +1,8 @@
 {
  "tapsheet": 1,
- "made": 1798679506,
- "sheet_changed": "2026-12-31T01:00:23.871Z",
- "notes": {"14": "has no ABV. Copy it from the keg", "13": "is on the TV, but has no tapped date", "15": "is on the TV, but has no tapped date"},
+ "made": 1798686675,
+ "sheet_changed": "2026-12-31T01:13:55.776Z",
+ "notes": {"14": "has no ABV. Copy it from the keg", "13": "is on the TV, but has no tapped date", "15": "is on the TV, but has no tapped date", "20": "is on the TV, but has no tapped date"},
  "nitro": ["30", "31", "32"],
  "taps": {
   "1": {"on": "Bottle Logic \"Logic Light\" lager", "beer": {"name": "Logic Light", "maker": "Bottle Logic Brewing", "style": "American Light Lager", "abv": "4.2"}},
@@ -24,7 +24,7 @@
   "17": {"on": "Figueroa Mtn \"Lizard's Mouth\" DIPA", "beer": {"name": "Lizard’s Mouth", "maker": "Figueroa Mountain Brewing Co.", "style": "Imperial IPA", "abv": "9"}},
   "18": {"on": "Pure/ISM \"Eclipsing Echoes\" wc IIPA", "beer": {"name": "Eclipsing Echoes", "maker": "Pure Project Brewing", "style": "Imperial IPA", "abv": "8.8"}},
   "19": {"on": "Beachwood \"Old Jetty\" B.A. barleywine", "beer": {"name": "Old Jetty (2025)", "maker": "El Segundo Brewing Company", "style": "English Barleywine", "abv": "13.3"}},
-  "20": {"on": "Great Notion \"One Wish Mallow\" Tart Ale | 6.4%", "beer": {"name": "One Wish Mallow", "maker": "Great Notion Brewing", "style": "Smoothie Sour", "abv": "6.4"}},
+  "20": {"on": "Great Notion \"Blueberry Muffin\" tart ale", "beer": {"name": "Blueberry Muffin", "maker": "Great Notion Brewing", "style": "Fruited Sour", "abv": "6"}},
   "21": {"on": "Harland \"Mixed Berry Parfait\" sour", "beer": {"name": "Mixed Berry Parfait Sour", "maker": "Harland Brewing Company", "style": "Smoothie Sour", "abv": "6"}},
   "22": {"on": "Great Notion \"Blueberry Blackberry Fluff\" tart ale", "beer": {"name": "Blackberry Blueberry Fluff", "maker": "Great Notion Brewing", "style": "Fruited Sour", "abv": "8.5"}},
   "23": {"on": "Taproom Tucker Up, Pumpkin Sour", "beer": {"name": "Pucker Up, Pumpkin", "maker": "TapRoom Beer Company", "style": "Fruited Sour", "abv": "8.5"}},
@@ -53,7 +53,6 @@
   "16": {"on": "Pure/Wren House \"Mystery Veils the Desert\" murky IPA", "beer": {"name": "Mystery Veils the Desert", "maker": "Pure Project Brewing", "style": "New England / Hazy IPA", "abv": "6.6", "suggest": {"p5": "5", "p8": "6.50", "p16": "10.50", "p32": "19"}}},
   "17": {"on": "Pure \"Lone Cypress\" murky IIPA", "beer": {"name": "Lone Cypress", "maker": "Pure Project Brewing", "style": "Imperial / Double New England / Hazy IPA", "abv": "8.3", "suggest": {"p5": "5.50", "p8": "7.50", "p16": "11.50"}}},
   "18": {"on": "Ketch \"Deadliest Ketch\" double hazy IPA", "beer": {"name": "Deadliest Ketch", "maker": "Ketch Brewing", "style": "Hazy Double IPA", "abv": "8", "suggest": {"p5": "5", "p8": "6.50", "p16": "10", "p32": "18"}}},
-  "22": {"on": "Great Notion \"Blueberry Muffin\" tart ale", "beer": {"name": "Blueberry Muffin", "maker": "Great Notion Brewing", "style": "Fruited Sour", "abv": "6"}},
   "24": {"on": "Good Omen \"Mango Passionfruit\" hard kombucha", "beer": {"name": "Mango Passionfruit", "maker": "Good Omen", "style": "Hard Kombucha", "abv": "", "suggest": {"p5": "5", "p8": "6.50", "p16": "10.50", "p32": "19"}}},
   "27": {"on": "Long Beach \"Red Head Retention\" red ale", "beer": {"name": "Red Head Retention", "maker": "Long Beach Beer Lab", "style": "Irish Red Ale", "abv": "5.5", "suggest": {"p5": "4", "p8": "5", "p16": "8", "p32": "15"}}},
   "28": {"on": "Pure \"Uncovered Roots\" imp stout with ube", "beer": {"name": "Uncovered Roots", "maker": "Pure Project Brewing", "style": "Imperial Purple Stout with Ube, Coconut, Cacao and Coffee", "abv": "9"}},
