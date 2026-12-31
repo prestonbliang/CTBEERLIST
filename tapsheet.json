@@ -1,8 +1,8 @@
 {
  "tapsheet": 1,
- "made": 1798686675,
- "sheet_changed": "2026-12-31T01:13:55.776Z",
- "notes": {"14": "has no ABV. Copy it from the keg", "13": "is on the TV, but has no tapped date", "15": "is on the TV, but has no tapped date", "20": "is on the TV, but has no tapped date"},
+ "made": 1798693894,
+ "sheet_changed": "2026-12-31T03:39:09.390Z",
+ "notes": {"14": "has no ABV. Copy it from the keg", "13": "is on the TV, but has no tapped date", "15": "is on the TV, but has no tapped date", "18": "blank on the sheet. Type the beer, or OPEN. The TV was left alone", "20": "is on the TV, but has no tapped date", "B": "blank on the sheet. Type the beer, or OPEN. The TV was left alone", "C": "blank on the sheet. Type the beer, or OPEN. The TV was left alone"},
  "nitro": ["30", "31", "32"],
  "taps": {
   "1": {"on": "Bottle Logic \"Logic Light\" lager", "beer": {"name": "Logic Light", "maker": "Bottle Logic Brewing", "style": "American Light Lager", "abv": "4.2"}},
@@ -22,7 +22,7 @@
   "15": {"on": "Rom \"White Out\" hazy IPA", "beer": {"name": "Whiteout", "maker": "RŌM Beer Co.", "style": "Hazy IPA", "abv": "6.6", "suggest": {"p5": "5", "p8": "6.50", "p16": "10", "p32": "18"}}},
   "16": {"on": "Fieldwork \"Tiger Uppercut\" Hazy Double IPA · 8.5%", "beer": {"name": "Tiger Uppercut", "maker": "Fieldwork Brewing Company", "style": "Imperial IPA", "abv": "8.5"}},
   "17": {"on": "Figueroa Mtn \"Lizard's Mouth\" DIPA", "beer": {"name": "Lizard’s Mouth", "maker": "Figueroa Mountain Brewing Co.", "style": "Imperial IPA", "abv": "9"}},
-  "18": {"on": "Pure/ISM \"Eclipsing Echoes\" wc IIPA", "beer": {"name": "Eclipsing Echoes", "maker": "Pure Project Brewing", "style": "Imperial IPA", "abv": "8.8"}},
+  "18": {"on": "", "beer": null, "wait": true},
   "19": {"on": "Beachwood \"Old Jetty\" B.A. barleywine", "beer": {"name": "Old Jetty (2025)", "maker": "El Segundo Brewing Company", "style": "English Barleywine", "abv": "13.3"}},
   "20": {"on": "Great Notion \"Blueberry Muffin\" tart ale", "beer": {"name": "Blueberry Muffin", "maker": "Great Notion Brewing", "style": "Fruited Sour", "abv": "6"}},
   "21": {"on": "Harland \"Mixed Berry Parfait\" sour", "beer": {"name": "Mixed Berry Parfait Sour", "maker": "Harland Brewing Company", "style": "Smoothie Sour", "abv": "6"}},
@@ -38,8 +38,8 @@
   "31": {"on": "OPEN", "beer": null},
   "32": {"on": "Ketch \"Midwatch\" Coffee Milk Stout w/ vanilla (NITRO)", "beer": {"name": "Coffee Midwatch w/ Vanilla", "maker": "Ketch Brewing", "style": "Nitro Milk Stout", "abv": "6.5", "suggest": {"p5": "5", "p8": "6.50", "p16": "10", "p32": "18"}}},
   "A": {"on": "San Diego Brewing \"Beat LA\" lager", "beer": {"name": "San Diego Beat LA", "maker": "San Diego Brewing Company", "style": "Mexican Lager", "abv": "5.7", "tag": "$6 'til 6"}},
-  "B": {"on": "Karl Strauss House Blonde", "beer": {"name": "House Blonde", "maker": "Karl Strauss Brewing Company", "style": "Blonde Ale", "abv": "4.5", "tag": "$6 'til 6"}},
-  "C": {"on": "Burgeon Destination Paradise", "beer": {"name": "Destination Paradise", "maker": "Burgeon Beer Company", "style": "Blonde Ale", "abv": "5", "tag": "$6 'til 6"}},
+  "B": {"on": "", "beer": null, "wait": true},
+  "C": {"on": "", "beer": null, "wait": true},
   "D": {"on": "Pure Project \"Tropical Mist\" citrusy blonde", "beer": {"name": "Tropical Mist", "maker": "Pure Project Brewing", "style": "Citrus Blonde Ale", "abv": "5.1", "tag": "$6 'til 6"}},
   "E": {"on": "Burgeon House IPA", "beer": {"name": "House IPA", "maker": "Burgeon Beer Company", "style": "American IPA", "abv": "6.5", "tag": "$6 'til 6"}},
   "F": {"on": "Stone \"Delicious\" IPA", "beer": {"name": "Stone Delicious IPA", "maker": "Stone Brewing", "style": "American IPA", "abv": "7.7", "tag": "$6 'til 6"}},
@@ -58,7 +58,6 @@
   "28": {"on": "Pure \"Uncovered Roots\" imp stout with ube", "beer": {"name": "Uncovered Roots", "maker": "Pure Project Brewing", "style": "Imperial Purple Stout with Ube, Coconut, Cacao and Coffee", "abv": "9"}},
   "30": {"on": "ISM \"Calf Fiend\" Coffee-infused Brown Ale (NITRO)", "beer": {"name": "Calf Fiend", "maker": "ISM Brewing", "style": "Coffee Brown Ale", "abv": "5.7"}},
   "A": {"on": "San Diego Brewing \"Beat LA\" lager", "beer": {"name": "San Diego Beat LA", "maker": "San Diego Brewing Company", "style": "Mexican Lager", "abv": "5.7", "tag": "$6 'til 6"}},
-  "C": {"on": "Burgeon Destination Paradise", "beer": {"name": "Destination Paradise", "maker": "Burgeon Beer Company", "style": "Blonde Ale", "abv": "5", "tag": "$6 'til 6"}},
   "F": {"on": "Stone \"Delicious\" IPA", "beer": {"name": "Stone Delicious IPA", "maker": "Stone Brewing", "style": "American IPA", "abv": "7.7", "tag": "$6 'til 6"}}
  }
 }
