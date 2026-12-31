@@ -1,8 +1,8 @@
 {
  "tapsheet": 1,
- "made": 1798579409,
- "sheet_changed": "2026-12-29T04:20:54.245Z",
- "notes": {"14": "has no ABV. Copy it from the keg", "13": "is on the TV, but has no tapped date"},
+ "made": 1798679506,
+ "sheet_changed": "2026-12-31T01:00:23.871Z",
+ "notes": {"14": "has no ABV. Copy it from the keg", "13": "is on the TV, but has no tapped date", "15": "is on the TV, but has no tapped date"},
  "nitro": ["30", "31", "32"],
  "taps": {
   "1": {"on": "Bottle Logic \"Logic Light\" lager", "beer": {"name": "Logic Light", "maker": "Bottle Logic Brewing", "style": "American Light Lager", "abv": "4.2"}},
@@ -19,7 +19,7 @@
   "12": {"on": "San Diego \"33rd Anniversary\" 3x dry-hopped IPA", "beer": {"name": "33rd Anniversary Triple Dry-Hopped IPA", "maker": "San Diego Brewing Company", "style": "American IPA", "abv": "7"}},
   "13": {"on": "Russian River \"Mosaic Stack\" IPA", "beer": {"name": "Mosaic Stack", "maker": "Russian River Brewing Company", "style": "American IPA", "abv": "6.5"}},
   "14": {"on": "Dogleg \"7th Anniversary\" wcIPA", "beer": {"name": "7th Anniversary IPA", "maker": "Dogleg Brewing Co", "style": "American IPA", "abv": ""}},
-  "15": {"on": "Pure \"DIAMOND DUST\" MURKY IPA", "beer": {"name": "Diamond Dust", "maker": "Pure Project Brewing", "style": "New England IPA", "abv": "6.7"}},
+  "15": {"on": "Rom \"White Out\" hazy IPA", "beer": {"name": "Whiteout", "maker": "RŌM Beer Co.", "style": "Hazy IPA", "abv": "6.6", "suggest": {"p5": "5", "p8": "6.50", "p16": "10", "p32": "18"}}},
   "16": {"on": "Fieldwork \"Tiger Uppercut\" Hazy Double IPA · 8.5%", "beer": {"name": "Tiger Uppercut", "maker": "Fieldwork Brewing Company", "style": "Imperial IPA", "abv": "8.5"}},
   "17": {"on": "Figueroa Mtn \"Lizard's Mouth\" DIPA", "beer": {"name": "Lizard’s Mouth", "maker": "Figueroa Mountain Brewing Co.", "style": "Imperial IPA", "abv": "9"}},
   "18": {"on": "Pure/ISM \"Eclipsing Echoes\" wc IIPA", "beer": {"name": "Eclipsing Echoes", "maker": "Pure Project Brewing", "style": "Imperial IPA", "abv": "8.8"}},
@@ -37,7 +37,7 @@
   "30": {"on": "OPEN", "beer": null},
   "31": {"on": "OPEN", "beer": null},
   "32": {"on": "Ketch \"Midwatch\" Coffee Milk Stout w/ vanilla (NITRO)", "beer": {"name": "Coffee Midwatch w/ Vanilla", "maker": "Ketch Brewing", "style": "Nitro Milk Stout", "abv": "6.5", "suggest": {"p5": "5", "p8": "6.50", "p16": "10", "p32": "18"}}},
-  "A": {"on": "OPEN", "beer": null},
+  "A": {"on": "San Diego Brewing \"Beat LA\" lager", "beer": {"name": "San Diego Beat LA", "maker": "San Diego Brewing Company", "style": "Mexican Lager", "abv": "5.7", "tag": "$6 'til 6"}},
   "B": {"on": "Karl Strauss House Blonde", "beer": {"name": "House Blonde", "maker": "Karl Strauss Brewing Company", "style": "Blonde Ale", "abv": "4.5", "tag": "$6 'til 6"}},
   "C": {"on": "Burgeon Destination Paradise", "beer": {"name": "Destination Paradise", "maker": "Burgeon Beer Company", "style": "Blonde Ale", "abv": "5", "tag": "$6 'til 6"}},
   "D": {"on": "Pure Project \"Tropical Mist\" citrusy blonde", "beer": {"name": "Tropical Mist", "maker": "Pure Project Brewing", "style": "Citrus Blonde Ale", "abv": "5.1", "tag": "$6 'til 6"}},
@@ -46,14 +46,19 @@
   "G": {"on": "Austin Eastciders Dragonfruit Lemonade", "beer": {"name": "Dragonfruit Lemonade", "maker": "Austin Eastciders", "style": "Fruit Cider", "abv": "6.5", "tag": "$6 'til 6"}}
  },
  "backups": {
+  "1": {"on": "Long Beach \"Nuka\" lager", "beer": {"name": "Nuka Lager", "maker": "Long Beach Beer Lab", "style": "American Lager", "abv": "4.7", "suggest": {"p5": "4", "p8": "5", "p16": "8", "p32": "15"}}},
+  "2": {"on": "Tap Room \"One Chug\" NZ Rice Lager", "beer": {"name": "One Chug", "maker": "TapRoom Beer Company", "style": "New Zealand Rice Lager", "abv": "5", "suggest": {"p5": "4", "p8": "5", "p16": "8", "p32": "15"}}},
   "3": {"on": "Humble Sea \"Helles\" Munich-Style Helles Lager", "beer": {"name": "Humble Sea Helles", "maker": "Humble Sea Brewing Co.", "style": "Helles Lager", "abv": "4.9", "suggest": {"p5": "4", "p8": "5.50", "p16": "9", "p32": "16"}}},
   "11": {"on": "Burgeon \"Afternoon Soul\" wcIPA", "beer": {"name": "Afternoon Soul", "maker": "Burgeon Beer Company", "style": "West Coast IPA", "abv": "6.5", "suggest": {"p5": "5", "p8": "6.50", "p16": "10", "p32": "18"}}},
-  "15": {"on": "Rom \"White Out\" hazy IPA", "beer": {"name": "Whiteout", "maker": "RŌM Beer Co.", "style": "Hazy IPA", "abv": "6.6", "suggest": {"p5": "5", "p8": "6.50", "p16": "10", "p32": "18"}}},
   "16": {"on": "Pure/Wren House \"Mystery Veils the Desert\" murky IPA", "beer": {"name": "Mystery Veils the Desert", "maker": "Pure Project Brewing", "style": "New England / Hazy IPA", "abv": "6.6", "suggest": {"p5": "5", "p8": "6.50", "p16": "10.50", "p32": "19"}}},
   "17": {"on": "Pure \"Lone Cypress\" murky IIPA", "beer": {"name": "Lone Cypress", "maker": "Pure Project Brewing", "style": "Imperial / Double New England / Hazy IPA", "abv": "8.3", "suggest": {"p5": "5.50", "p8": "7.50", "p16": "11.50"}}},
   "18": {"on": "Ketch \"Deadliest Ketch\" double hazy IPA", "beer": {"name": "Deadliest Ketch", "maker": "Ketch Brewing", "style": "Hazy Double IPA", "abv": "8", "suggest": {"p5": "5", "p8": "6.50", "p16": "10", "p32": "18"}}},
   "22": {"on": "Great Notion \"Blueberry Muffin\" tart ale", "beer": {"name": "Blueberry Muffin", "maker": "Great Notion Brewing", "style": "Fruited Sour", "abv": "6"}},
+  "24": {"on": "Good Omen \"Mango Passionfruit\" hard kombucha", "beer": {"name": "Mango Passionfruit", "maker": "Good Omen", "style": "Hard Kombucha", "abv": "", "suggest": {"p5": "5", "p8": "6.50", "p16": "10.50", "p32": "19"}}},
+  "27": {"on": "Long Beach \"Red Head Retention\" red ale", "beer": {"name": "Red Head Retention", "maker": "Long Beach Beer Lab", "style": "Irish Red Ale", "abv": "5.5", "suggest": {"p5": "4", "p8": "5", "p16": "8", "p32": "15"}}},
   "28": {"on": "Pure \"Uncovered Roots\" imp stout with ube", "beer": {"name": "Uncovered Roots", "maker": "Pure Project Brewing", "style": "Imperial Purple Stout with Ube, Coconut, Cacao and Coffee", "abv": "9"}},
+  "30": {"on": "ISM \"Calf Fiend\" Coffee-infused Brown Ale (NITRO)", "beer": {"name": "Calf Fiend", "maker": "ISM Brewing", "style": "Coffee Brown Ale", "abv": "5.7"}},
+  "A": {"on": "San Diego Brewing \"Beat LA\" lager", "beer": {"name": "San Diego Beat LA", "maker": "San Diego Brewing Company", "style": "Mexican Lager", "abv": "5.7", "tag": "$6 'til 6"}},
   "C": {"on": "Burgeon Destination Paradise", "beer": {"name": "Destination Paradise", "maker": "Burgeon Beer Company", "style": "Blonde Ale", "abv": "5", "tag": "$6 'til 6"}},
   "F": {"on": "Stone \"Delicious\" IPA", "beer": {"name": "Stone Delicious IPA", "maker": "Stone Brewing", "style": "American IPA", "abv": "7.7", "tag": "$6 'til 6"}}
  }
