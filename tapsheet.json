@@ -2,6 +2,7 @@
  "tapsheet": 1,
  "made": 1798693894,
  "sheet_changed": "2026-12-31T03:39:09.390Z",
+ "stopped": {"changed": "2026-12-31T23:43:25.489Z", "why": "the TAP and ON-TAP columns have moved."},
  "notes": {"14": "has no ABV. Copy it from the keg", "13": "is on the TV, but has no tapped date", "15": "is on the TV, but has no tapped date", "18": "blank on the sheet. Type the beer, or OPEN. The TV was left alone", "20": "is on the TV, but has no tapped date", "B": "blank on the sheet. Type the beer, or OPEN. The TV was left alone", "C": "blank on the sheet. Type the beer, or OPEN. The TV was left alone"},
  "nitro": ["30", "31", "32"],
  "taps": {
